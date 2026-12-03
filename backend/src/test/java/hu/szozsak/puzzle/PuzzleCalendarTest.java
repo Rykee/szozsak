@@ -36,4 +36,12 @@ class PuzzleCalendarTest {
 		assertThat(calendar.number(LocalDate.of(2026, 12, 3))).isEqualTo(3);
 		assertThat(calendar.number(LocalDate.of(2027, 12, 1))).isEqualTo(366);
 	}
+
+	@Test
+	void aPuzzleNumberMapsBackToItsDate() {
+		PuzzleCalendar calendar = at("2026-12-03T12:00:00Z");
+		assertThat(calendar.date(1)).isEqualTo(LAUNCH);
+		assertThat(calendar.date(366)).isEqualTo(LocalDate.of(2027, 12, 1));
+		assertThat(calendar.number(calendar.date(42))).isEqualTo(42);
+	}
 }

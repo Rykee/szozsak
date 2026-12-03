@@ -14,4 +14,9 @@ public record PuzzleCalendar(Clock clock, LocalDate launchDate) {
 	public int number(LocalDate date) {
 		return Math.toIntExact(ChronoUnit.DAYS.between(launchDate, date) + 1);
 	}
+
+	/** The day of a puzzle number, the inverse of {@link #number}. */
+	public LocalDate date(int number) {
+		return launchDate.plusDays(number - 1L);
+	}
 }
