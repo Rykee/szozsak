@@ -3,12 +3,17 @@ package hu.szozsak.game;
 import hu.szozsak.domain.Attempt;
 import hu.szozsak.domain.DiscordUserId;
 import hu.szozsak.domain.Game;
+import hu.szozsak.domain.InvalidWordException;
+import hu.szozsak.domain.Letter;
+import hu.szozsak.domain.Tokenizer;
 import hu.szozsak.domain.Word;
 import hu.szozsak.puzzle.Puzzle;
 import hu.szozsak.puzzle.PuzzleService;
 import hu.szozsak.words.HungarianSpelling;
 import hu.szozsak.words.WordRepository;
 import java.util.List;
+import java.util.Locale;
+import java.util.stream.Collectors;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -46,10 +51,19 @@ public class GameService {
 			throw new PuzzleExpiredException(puzzleNumber, puzzle.number());
 		}
 		Word answer = puzzle.answer().word();
-		// A guess is a word if Hunspell knows it or an admin stored it. The answer always counts, even if
-		// an admin deleted it after it became today's puzzle.
-		if (!guess.equals(answer) && !spelling.isWord(guess) && words.findActive(guess).isEmpty()) {
-			throw new NotInWordListException();
+		// The answer always counts, even if an admin deleted it after it became today's puzzle. A stored
+		// word counts with its stored letters, which covers split compounds such as pác|só.
+		if (!guess.equals(answer) && words.findActive(guess).isEmpty()) {
+			// Hunspell checks spelling, not tiles, so the tiles must be the word's own letters:
+			// a, n, y, á, d spells "anyád", which is the four letters a, ny, á, d.
+			List<Letter> letters = Tokenizer.tokenize(guess.text());
+			if (!letters.equals(guess.letters())) {
+				throw new InvalidWordException("Az „" + guess.text() + "” betűi: "
+						+ letters.stream().map(letter -> letter.text().toUpperCase(Locale.ROOT)).collect(Collectors.joining(", ")) + ".");
+			}
+			if (!spelling.isWord(guess)) {
+				throw new NotInWordListException();
+			}
 		}
 		Game game = load(puzzle, player);
 		Attempt attempt = game.play(guess);

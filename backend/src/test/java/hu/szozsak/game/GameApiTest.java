@@ -122,6 +122,23 @@ class GameApiTest {
 	}
 
 	@Test
+	void tilesMustBeTheWordsHungarianLetters() {
+		assertThat(attempt(1, today, "a", "n", "y", "á", "d")).hasStatus(422).bodyJson().isLenientlyEqualTo("""
+				{"code": "INVALID_WORD", "message": "Az „anyád” betűi: A, NY, Á, D."}
+				""");
+		assertThat(attempt(1, today, "a", "s", "sz", "o", "ny")).hasStatus(422).bodyJson().isLenientlyEqualTo("""
+				{"code": "INVALID_WORD", "message": "Az „asszony” betűi: A, SZ, SZ, O, NY."}
+				""");
+		assertThat(get(1)).bodyJson().extractingPath("$.attemptsLeft").isEqualTo(6);
+	}
+
+	@Test
+	void aStoredSplitCompoundIsAValidGuess() {
+		words.put(Word.parse("pác|só"), false, null);
+		assertThat(attempt(1, today, "p", "á", "c", "s", "ó")).hasStatusOk().bodyJson().extractingPath("$.attemptsLeft").isEqualTo(5);
+	}
+
+	@Test
 	void lettersAreNormalized() {
 		assertThat(attempt(1, today, "T", "O", "R", "N", "A")).hasStatusOk().bodyJson().extractingPath("$.status").isEqualTo("WON");
 	}
