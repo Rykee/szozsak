@@ -1,0 +1,26 @@
+# Nexus Repository Community Edition, the Docker registry for the deploy pipeline.
+# Runs on the server:  cd ~/nexus && sudo docker compose up -d
+# Ports publish only on 127.0.0.1. The host nginx serves the UI at https://nexus.deaths-coffer.com
+# (proxy to 9991) and the Docker registry API at /v2/ on the same host (proxy to 5000).
+name: nexus
+
+services:
+  nexus:
+    image: sonatype/nexus3:3.99.0
+    restart: unless-stopped
+    environment:
+      INSTALL4J_ADD_VM_PARAMS: -Xms1g -Xmx2g -XX:MaxDirectMemorySize=2g
+    volumes:
+      - nexus-data:/nexus-data
+    ports:
+      - "127.0.0.1:9991:8081"   # UI and REST API
+      - "127.0.0.1:5000:5000"   # Docker hosted repository connector
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8081/service/rest/v1/status || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 40
+      start_period: 60s
+
+volumes:
+  nexus-data:
