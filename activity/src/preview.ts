@@ -28,7 +28,7 @@ let game: GameView = { puzzleNumber: 3, wordLength: 5, maxAttempts: 6, status: "
 
 const app = document.querySelector<HTMLElement>("#app");
 if (app !== null) {
-  const header = renderHeader(3);
+  const header = renderHeader({ puzzleNumber: 3 });
   const body = document.createElement("section");
   body.className = "screen";
   app.replaceChildren(header.element, body);
