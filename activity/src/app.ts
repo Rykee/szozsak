@@ -1,10 +1,13 @@
-import type { Backend } from "./api";
+import { ApiError, type Backend } from "./api";
 import { startDaily } from "./daily";
-import type { GameView } from "./game";
-import { inviteButton, renderHeader, soundButton, statsButton } from "./header";
-import { renderHome } from "./home";
 import type { DiscordContext } from "./discord";
-import type { MatchView } from "./match";
+import { startArchive } from "./finished";
+import type { GameView } from "./game";
+import type { DailyHistoryItem } from "./history";
+import { type HistoryTab, renderPastDaily, startHistory } from "./history-screen";
+import { type HeaderOptions, inviteButton, renderHeader, soundButton, statsButton } from "./header";
+import { renderHome } from "./home";
+import type { FinishedView, MatchView } from "./match";
 import { startMatch } from "./match-screen";
 
 export type Screen =
@@ -13,7 +16,31 @@ export type Screen =
   | { kind: "error"; message: string }
   | { kind: "home" }
   | { kind: "daily"; game: GameView }
-  | { kind: "match"; view: MatchView };
+  | { kind: "match"; view: MatchView }
+  | { kind: "history"; tab: HistoryTab }
+  | { kind: "past-match"; view: FinishedView }
+  | { kind: "past-daily"; item: DailyHistoryItem };
+
+function headerOptions(screen: Screen, home: () => void): HeaderOptions {
+  switch (screen.kind) {
+    case "loading":
+    case "outside-discord":
+    case "error":
+    case "home":
+      return {};
+    case "daily":
+      return { puzzleNumber: screen.game.puzzleNumber, onHome: home };
+    case "match":
+    case "history":
+    case "past-match":
+    case "past-daily":
+      return { onHome: home };
+    default: {
+      const _exhaustive: never = screen;
+      return _exhaustive;
+    }
+  }
+}
 
 /** Draws screens into app. Showing a screen first stops everything the previous one started. */
 export function createApp(app: HTMLElement, backend: Backend, discord: DiscordContext): (screen: Screen) => void {
@@ -25,9 +52,7 @@ export function createApp(app: HTMLElement, backend: Backend, discord: DiscordCo
     leaving = new AbortController();
     const { signal } = leaving;
     const home = (): void => render({ kind: "home" });
-    const header = renderHeader(
-      screen.kind === "daily" ? { puzzleNumber: screen.game.puzzleNumber, onHome: home } : screen.kind === "match" ? { onHome: home } : {},
-    );
+    const header = renderHeader(headerOptions(screen, home));
     const body = document.createElement("section");
     body.className = "screen";
     switch (screen.kind) {
@@ -49,6 +74,7 @@ export function createApp(app: HTMLElement, backend: Backend, discord: DiscordCo
             daily: async () => render({ kind: "daily", game: await backend.today() }),
             createMatch: async () => render({ kind: "match", view: await backend.createMatch(instanceId) }),
             joinMatch: async (code) => render({ kind: "match", view: await backend.joinMatch(code) }),
+            history: () => render({ kind: "history", tab: "matches" }),
             openMatches: instanceId === null ? null : () => backend.instanceMatches(instanceId),
           },
           signal,
@@ -87,6 +113,31 @@ export function createApp(app: HTMLElement, backend: Backend, discord: DiscordCo
         header.actions.append(soundButton());
         break;
       }
+      case "history":
+        startHistory(
+          body,
+          screen.tab,
+          { matches: backend.matchHistory, daily: backend.dailyHistory },
+          {
+            openMatch: async (code) => {
+              const view = await backend.matchView(code);
+              if (view.status !== "FINISHED") throw new ApiError(409, "MATCH_NOT_FINISHED", "A játék még tart.");
+              render({ kind: "past-match", view });
+            },
+            openDaily: (item) => render({ kind: "past-daily", item }),
+          },
+          signal,
+        );
+        header.actions.append(soundButton());
+        break;
+      case "past-match":
+        startArchive(body, screen.view, { label: "Vissza a listához", onClick: () => render({ kind: "history", tab: "matches" }) });
+        header.actions.append(soundButton());
+        break;
+      case "past-daily":
+        body.replaceChildren(renderPastDaily(screen.item, () => render({ kind: "history", tab: "daily" })));
+        header.actions.append(soundButton());
+        break;
       default: {
         const _exhaustive: never = screen;
         return _exhaustive;

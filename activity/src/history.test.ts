@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   appendPage,
+  dailyBoard,
+  dailyCaption,
   dailyCursor,
   dailyRowText,
   formatDay,
@@ -114,6 +116,26 @@ describe("history paging", () => {
     while (list.more) list = appendPage(list, fetchPage(dailyCursor(list.items)), (item) => item.puzzleNumber);
     expect(list.items).toHaveLength(45);
     expect(list.items.at(-1)?.puzzleNumber).toBe(1);
+  });
+});
+
+describe("past daily boards", () => {
+  const played = { letters: ["a", "b", "c", "d", "e"], marks: ["GREY", "GREY", "GREY", "GREY", "GREY"] as const };
+
+  it("draws a day as a standard board with its answer", () => {
+    const item: DailyHistoryItem = { ...daily(47), status: "WON", attempts: [{ letters: played.letters, marks: [...played.marks] }] };
+    expect(dailyBoard(item)).toEqual({ wordLength: 5, maxAttempts: 6, status: "WON", attemptsLeft: 0, attempts: item.attempts, answer });
+  });
+
+  it("counts the attempts left on a day that was never finished", () => {
+    expect(dailyBoard({ ...daily(47), status: "IN_PROGRESS" })).toMatchObject({ attemptsLeft: 6 });
+  });
+
+  it("words how each day went", () => {
+    const attempts = [{ letters: played.letters, marks: [...played.marks] }];
+    expect(dailyCaption({ ...daily(47), status: "WON", attempts })).toBe("Kitaláltad 1/6 tippből!");
+    expect(dailyCaption(daily(47))).toBe("Nem sikerült kitalálnod.");
+    expect(dailyCaption({ ...daily(47), status: "IN_PROGRESS" })).toBe("Ezt a napot nem fejezted be.");
   });
 });
 

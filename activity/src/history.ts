@@ -1,4 +1,5 @@
-import { type Answer, type Attempt, type GameStatus, parseAnswer, parseAttempt, STATUSES } from "./game";
+import { type Answer, type Attempt, type Board, type GameStatus, parseAnswer, parseAttempt, STATUSES } from "./game";
+import { STANDARD_ATTEMPTS } from "./match-logic";
 import { bool, field, int, InvalidResponse, isRecord, list, nullable, oneOf, text } from "./parse";
 
 /** One page of a history list. `more` says whether asking for the page after the last item finds anything. */
@@ -83,7 +84,35 @@ export function dailyCursor(items: readonly DailyHistoryItem[]): number | null {
   return items.at(-1)?.puzzleNumber ?? null;
 }
 
-const MONTHS = ["jan.", "febr.", "márc.", "ápr.", "máj.", "jún.", "júl.", "aug.", "szept.", "okt.", "nov.", "dec."];
+/** A past daily puzzle as a board, so the ordinary board renderer can draw it. A day's board has the standard size. */
+export function dailyBoard(item: DailyHistoryItem): Board {
+  return {
+    wordLength: item.answer.letters.length,
+    maxAttempts: Math.max(STANDARD_ATTEMPTS, item.attempts.length),
+    status: item.status,
+    attemptsLeft: item.status === "IN_PROGRESS" ? Math.max(0, STANDARD_ATTEMPTS - item.attempts.length) : 0,
+    attempts: item.attempts,
+    answer: item.answer,
+  };
+}
+
+/** The line under a past daily board. */
+export function dailyCaption(item: DailyHistoryItem): string {
+  switch (item.status) {
+    case "WON":
+      return `Kitaláltad ${item.attempts.length}/${Math.max(STANDARD_ATTEMPTS, item.attempts.length)} tippből!`;
+    case "LOST":
+      return "Nem sikerült kitalálnod.";
+    case "IN_PROGRESS":
+      return "Ezt a napot nem fejezted be.";
+    default: {
+      const _exhaustive: never = item.status;
+      return _exhaustive;
+    }
+  }
+}
+
+const MONTHS =["jan.", "febr.", "márc.", "ápr.", "máj.", "jún.", "júl.", "aug.", "szept.", "okt.", "nov.", "dec."];
 
 function dayText(year: number, month: number, day: number, now: Date): string {
   const monthName = MONTHS[month - 1] ?? "";
