@@ -241,7 +241,7 @@ Every live check runs against the real running service in its own worktree, with
 - [x] Change: guesses are valid if Lucene's Hunspell accepts them, so inflected forms count and lowercase names do not. Answers are five-letter dictionary forms of nouns, adjectives, numerals, and verbs from Hunspell, with no capitalized entries, so names and places are out. Vulgar words are allowed. Each answer carries its wordfreq frequency, and the daily pick draws unused answers with probability proportional to it.
 - [x] Unit: the Python tokenizer passes all 24 shared vectors. The weighted-pick tests pass over 400 draws.
 - [x] Live: on 2026-12-03 the server imported 1,655 answers with no rejected lines, so the Java and Python tokenizers agree on every word. The first pick was `angol`.
-- [ ] Open: compounds that greedy tokenizing splits wrong, such as `pácsó`, are counted with the wrong letters. None were found by inspection, and no automatic check exists.
+- [ ] Open: compounds that greedy tokenizing splits wrong, such as `pácsó`, are counted with the wrong letters. The list has not been checked for them, and no automatic check exists.
 
 ### PR7: Activity shell
 - [ ] Depends on: PR9.
