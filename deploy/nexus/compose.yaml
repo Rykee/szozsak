@@ -12,6 +12,9 @@ services:
       INSTALL4J_ADD_VM_PARAMS: -Xms1g -Xmx2g -XX:MaxDirectMemorySize=2g
     volumes:
       - nexus-data:/nexus-data
+      # The secrets encryption key, referenced by nexus.secrets.file in /nexus-data/etc/nexus.properties.
+      # It lives outside the data volume. Back it up: without it, stored secrets cannot be decrypted.
+      - ./secrets:/nexus-secrets:ro
     ports:
       - "127.0.0.1:9991:8081"   # UI and REST API
       - "127.0.0.1:5000:5000"   # Docker hosted repository connector
