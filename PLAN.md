@@ -281,6 +281,12 @@ Every live check runs against the real running service in its own worktree, with
 - [x] Change: the backend serves bilingual Hungarian and English pages at `/api/legal/terms` and `/api/legal/privacy` without login, for Discord app verification. The privacy policy states what the code stores: the Discord user ID and the guesses with their times. The access token stays in memory for at most 10 minutes. The contact paragraph shows `SZOZSAK_CONTACT` and is left out while it is blank.
 - [ ] Open: the operator sets `SZOZSAK_CONTACT` on the server.
 
+### PR13: Harder Fridays
+- [x] Depends on: PR6.
+- [x] Change: on Fridays, by the puzzle's Budapest date, the daily pick ignores frequency and draws uniformly among unused answers. Other days stay weighted. Unused words still come first every day, so a word does not repeat until the pool is used up.
+- [x] Unit: over 400 Friday draws, frequencies 0.0009 and 0.0001 split near 50/50 (asserted 160 to 240), while Thursday stays near 90/10.
+- [x] Measured on the 1,655 answers: a weekday pick has an expected Zipf of 4.91 and an 11% chance of a word below Zipf 4. A Friday pick has 3.81 and 67%.
+
 ## What stays unproven
 
 - Whether Activities launch from text channels and on mobile in your server is inferred from Discord's documentation. PR7's live check proves it.

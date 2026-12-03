@@ -119,6 +119,25 @@ class PuzzleServiceTest {
 	}
 
 	@Test
+	void fridaysIgnoreFrequency() {
+		LocalDate friday = LocalDate.of(2026, 12, 4);
+		assertThat(friday.getDayOfWeek()).isEqualTo(java.time.DayOfWeek.FRIDAY);
+		assertThat(DAY.getDayOfWeek()).isEqualTo(java.time.DayOfWeek.THURSDAY);
+		words.put(Word.parse("torna"), true, 0.0009);
+		words.put(Word.parse("kapta"), true, 0.0001);
+		int trials = 400;
+		int torna = 0;
+		for (int i = 0; i < trials; i++) {
+			jdbc.sql("truncate daily_puzzle cascade").update();
+			if (puzzles.puzzleFor(friday).answer().word().text().equals("torna")) {
+				torna++;
+			}
+		}
+		// Uniform: expected 200 of 400, standard deviation 10. Weighted would give about 360.
+		assertThat(torna).isBetween(160, 240);
+	}
+
+	@Test
 	void unknownFrequencyWeighsLikeZipfThree() {
 		words.put(Word.parse("torna"), true, null);
 		words.put(Word.parse("kapta"), true, 0.000001);
