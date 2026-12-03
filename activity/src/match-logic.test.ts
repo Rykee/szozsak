@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { resultHeadline, formatCountdown, formatDuration, isCompleteCode, isWinner, normalizeCode, rankingRows, remainingNow } from "./match-logic";
-import type { Player } from "./match";
-
-function player(overrides: Partial<Player>): Player {
-  return { name: "X", you: false, host: false, status: "WON", marks: [], letters: null, attempts: 3, solvedInMs: 83000, place: 1, ...overrides };
-}
+import { formatCountdown, formatDuration, isCompleteCode, isWinner, normalizeCode, rankingRows, remainingNow, resultHeadline } from "./match-logic";
+import { guessing, player } from "./match-fixtures";
 
 describe("formatDuration", () => {
   it.each([
@@ -81,6 +77,11 @@ describe("rankingRows", () => {
 
   it("marks your own row", () => {
     expect(rankingRows(players).map((row) => row.you)).toEqual([false, true, false, false]);
+  });
+
+  it("opens only the boards whose letters are known, and numbers namesakes", () => {
+    const rows = rankingRows([guessing("Anna"), player({ name: "Bence", letters: null }), guessing("Anna")]);
+    expect(rows.map((row) => row.key)).toEqual(["Anna", null, "Anna#2"]);
   });
 });
 
