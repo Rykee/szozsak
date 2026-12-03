@@ -1,5 +1,6 @@
 package hu.szozsak.match;
 
+import static hu.szozsak.match.MatchRejectedException.Reason.INVALID_DRAFT;
 import static hu.szozsak.match.MatchRejectedException.Reason.INVALID_REACTION;
 import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_FULL;
 import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_NOT_FINISHED;
@@ -15,10 +16,13 @@ import hu.szozsak.domain.Attempt;
 import hu.szozsak.domain.DiscordUser;
 import hu.szozsak.domain.DiscordUserId;
 import hu.szozsak.domain.Game;
+import hu.szozsak.domain.GameStatus;
+import hu.szozsak.domain.Letter;
 import hu.szozsak.domain.Word;
 import hu.szozsak.game.AttemptConflictException;
 import hu.szozsak.game.GuessReader;
 import hu.szozsak.match.Match.Entry;
+import hu.szozsak.player.Players;
 import hu.szozsak.puzzle.NoAnswerWordsException;
 import hu.szozsak.puzzle.PuzzleCalendar;
 import java.time.Clock;
@@ -53,9 +57,10 @@ public class MatchService {
 
 	/**
 	 * A match as it stands at one moment, with the reactions of the last {@link #REACTION_WINDOW}, oldest
-	 * first, and the follow-up match if there is one.
+	 * first, the follow-up match if there is one, and the rows the players still playing are typing.
 	 */
-	public record Snapshot(Match match, Instant now, List<ReactionEvent> reactions, Optional<Rematch> rematch) {
+	public record Snapshot(Match match, Instant now, List<ReactionEvent> reactions, Optional<Rematch> rematch,
+			Map<DiscordUserId, List<String>> drafts) {
 
 		public MatchStatus status() {
 			return match.status(now);
@@ -86,8 +91,10 @@ public class MatchService {
 	private final Duration timeLimit;
 	private final int maxPlayers;
 	private final int maxSpectators;
+	private final Players players;
+	private final MatchDrafts drafts;
 
-	MatchService(JdbcClient jdbc, GuessReader guesses, PuzzleCalendar calendar, Clock clock,
+	MatchService(JdbcClient jdbc, GuessReader guesses, PuzzleCalendar calendar, Clock clock, Players players, MatchDrafts drafts,
 			@Value("${szozsak.match.time-limit}") Duration timeLimit, @Value("${szozsak.match.max-players}") int maxPlayers,
 			@Value("${szozsak.match.max-spectators}") int maxSpectators) {
 		this.jdbc = jdbc;
@@ -97,6 +104,8 @@ public class MatchService {
 		this.timeLimit = timeLimit;
 		this.maxPlayers = maxPlayers;
 		this.maxSpectators = maxSpectators;
+		this.players = players;
+		this.drafts = drafts;
 	}
 
 	public int maxPlayers() {
@@ -242,17 +251,7 @@ public class MatchService {
 		Instant now = clock.instant();
 		Stored stored = require(typedCode, now, false);
 		Match match = stored.match();
-		MatchRole role = match.roleOf(user.id()).orElseThrow(() -> new MatchRejectedException(NOT_IN_MATCH));
-		if (role == MatchRole.SPECTATOR) {
-			throw new MatchRejectedException(NOT_A_PLAYER);
-		}
-		Entry entry = match.entry(user.id()).orElseThrow();
-		switch (match.status(now)) {
-			case LOBBY -> throw new MatchRejectedException(MATCH_NOT_STARTED);
-			case FINISHED -> throw new MatchRejectedException(MATCH_OVER);
-			case PLAYING -> {
-			}
-		}
+		Entry entry = playing(user, match, now);
 		Word guess = guesses.read(tiles, match.answer());
 		Attempt attempt = entry.game().play(guess);
 		try {
@@ -270,6 +269,39 @@ public class MatchService {
 			throw new AttemptConflictException();
 		}
 		return snapshot(match.code(), now);
+	}
+
+	/**
+	 * Shows the row the player is typing to the others. {@code row} is the attempt it is typed for, numbered
+	 * from 0, so a draft that arrives after its row was played shows nothing. The letters are checked as
+	 * Hungarian letters only: whether they make a word is the guess's business. Typing after your own game
+	 * is over shows nothing.
+	 */
+	public void draft(DiscordUser user, String typedCode, int row, List<String> letters) {
+		if (letters.size() > Word.LENGTH || !letters.stream().allMatch(letter -> Letter.fromText(letter).isPresent())) {
+			throw new MatchRejectedException(INVALID_DRAFT);
+		}
+		Instant now = clock.instant();
+		Match match = require(typedCode, now, false).match();
+		Game game = playing(user, match, now).game();
+		if (game.status() == GameStatus.IN_PROGRESS && game.attempts().size() == row) {
+			drafts.put(match.code(), user.id(), row, letters);
+		}
+	}
+
+	/** The caller's board in a match that is being played, or why there is none. */
+	private static Entry playing(DiscordUser user, Match match, Instant now) {
+		MatchRole role = match.roleOf(user.id()).orElseThrow(() -> new MatchRejectedException(NOT_IN_MATCH));
+		if (role == MatchRole.SPECTATOR) {
+			throw new MatchRejectedException(NOT_A_PLAYER);
+		}
+		switch (match.status(now)) {
+			case LOBBY -> throw new MatchRejectedException(MATCH_NOT_STARTED);
+			case FINISHED -> throw new MatchRejectedException(MATCH_OVER);
+			case PLAYING -> {
+			}
+		}
+		return match.entry(user.id()).orElseThrow();
 	}
 
 	/**
@@ -292,6 +324,7 @@ public class MatchService {
 	}
 
 	private void addPlayer(long matchId, DiscordUser user, Instant now) {
+		players.remember(user);
 		jdbc.sql("""
 				insert into match_player (match_id, discord_user_id, display_name, joined_at)
 				values (:match, :player, :name, :now)
@@ -355,7 +388,19 @@ public class MatchService {
 	}
 
 	private Snapshot snapshot(Stored stored, Instant now) {
-		return new Snapshot(stored.match(), now, reactions(stored.id(), now), rematch(stored.id()));
+		return new Snapshot(stored.match(), now, reactions(stored.id(), now), rematch(stored.id()), drafts(stored.match(), now));
+	}
+
+	/** The rows being typed, while the match is played, by the players still playing. */
+	private Map<DiscordUserId, List<String>> drafts(Match match, Instant now) {
+		if (match.status(now) != MatchStatus.PLAYING) {
+			return Map.of();
+		}
+		return match.entries().stream()
+				.filter(entry -> entry.game().status() == GameStatus.IN_PROGRESS)
+				.flatMap(entry -> drafts.get(match.code(), entry.id(), entry.game().attempts().size())
+						.map(letters -> Map.entry(entry.id(), letters)).stream())
+				.collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
 	}
 
 	/** The follow-up match and its host's name, once someone has started it. */

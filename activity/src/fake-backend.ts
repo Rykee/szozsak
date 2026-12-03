@@ -5,6 +5,7 @@
 import { ApiError, type Backend } from "./api";
 import { boardOf, checkGuess, score, WORDS, type FakeOptions } from "./fake-game";
 import { pageAfter, pastDailies, pastMatches } from "./fake-history";
+import { fakeDailyStandings, fakeMatchStandings } from "./fake-leaderboard";
 import { createFakeMatch, type FakeMatch, type MatchSpec, OPPONENTS, YOU } from "./fake-match";
 import type { GameView } from "./game";
 import type { DailyHistoryItem, MatchHistoryItem } from "./history";
@@ -169,6 +170,9 @@ export function createFakeBackend(options: FakeOptions): Backend {
       return matches.has(key) ? present(find(key), Date.now()) : pastView(key);
     },
     submitMatchAttempt: async (code, letters) => find(code).submit(letters, Date.now()),
+    sendDraft: async (code) => {
+      find(code);
+    },
     instanceMatches: async (instance) => {
       const now = Date.now();
       return [...matches.values()]
@@ -199,5 +203,7 @@ export function createFakeBackend(options: FakeOptions): Backend {
     },
     matchHistory: async (before) => pageAfter(playedItems(Date.now()), before, (item) => item.code),
     dailyHistory: async (before) => pageAfter(dailyItems(Date.now()), before, (item) => item.puzzleNumber),
+    dailyLeaderboard: async () => fakeDailyStandings(),
+    matchLeaderboard: async () => fakeMatchStandings(),
   };
 }

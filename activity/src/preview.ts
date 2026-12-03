@@ -8,6 +8,7 @@
  * ?mode=match&role=guest a match someone else hosts (code ABCDE), which starts after a few seconds
  * ?mode=spectate         a running match you joined late, so you watch it (code GABOR)
  * ?mode=history          the history screen, ?tab=daily for the daily tab
+ * ?mode=leaderboard      the leaderboard, ?tab=matches for the multiplayer tab
  *
  * ?answer=a|sz|t|a|l sets the daily answer, ?matchAnswer=... the match answer, ?limit=60 the match time
  * limit in seconds, ?instance=none turns off the channel (no match list, no invite button).
@@ -44,6 +45,8 @@ if (app !== null) {
     void view.then((match) => render({ kind: "match", view: match }));
   } else if (mode === "history") {
     render({ kind: "history", tab: params.get("tab") === "daily" ? "daily" : "matches" });
+  } else if (mode === "leaderboard") {
+    render({ kind: "leaderboard", tab: params.get("tab") === "matches" ? "matches" : "daily" });
   } else if (mode === "spectate") {
     void backend.joinMatch("GABOR").then((match) => render({ kind: "match", view: match }));
   } else {

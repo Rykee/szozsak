@@ -4,7 +4,7 @@
  * Reactions are the exception: they are generated as time passes, so each gets a stable id.
  */
 import { ApiError } from "./api";
-import { type Bot, botProgress, boardOf, checkGuess, type FakeOptions, score, seeded } from "./fake-game";
+import { type Bot, botDraft, botProgress, boardOf, checkGuess, type FakeOptions, score, seeded } from "./fake-game";
 import type { Attempt } from "./game";
 import type { MatchHistoryItem } from "./history";
 import type { MatchView, OpenMatch, Player, Reaction, Rematch, Role, Spectator } from "./match";
@@ -154,7 +154,7 @@ export function createFakeMatch(options: FakeOptions, spec: MatchSpec, createdAt
   }
 
   function lobbyPlayer(bot: Bot): Player {
-    return { name: bot.name, you: false, host: bot === spec.host, status: "IN_PROGRESS", marks: [], letters: null, attempts: 0, solvedInMs: null, place: null };
+    return { name: bot.name, you: false, host: bot === spec.host, status: "IN_PROGRESS", marks: [], letters: null, attempts: 0, solvedInMs: null, place: null, typed: 0, draft: null };
   }
 
   /** Players in join order: the simulated host first when there is one, then you, then the rest. */
@@ -189,18 +189,18 @@ export function createFakeMatch(options: FakeOptions, spec: MatchSpec, createdAt
     };
 
     if (started === null) {
-      const you: Player = { name: YOU, you: true, host: spec.host === null, status: "IN_PROGRESS", marks: [], letters: [], attempts: 0, solvedInMs: null, place: null };
+      const you: Player = { name: YOU, you: true, host: spec.host === null, status: "IN_PROGRESS", marks: [], letters: [], attempts: 0, solvedInMs: null, place: null, typed: 0, draft: null };
       return { ...base, status: "LOBBY", role: "PLAYER", you: null, answer: null, players: inJoinOrder(you, joined.map(({ bot }) => lobbyPlayer(bot))) };
     }
 
     const elapsed = Math.min(now - started, limitMs);
-    const progress = joined.map(({ bot, index }) => ({ bot, ...botProgress(bot, index + 1, elapsed, answer) }));
+    const progress = joined.map(({ bot, index }) => ({ bot, ...botProgress(bot, index + 1, elapsed, answer), typing: botDraft(bot, index + 1, elapsed, answer) }));
     const finished = isFinished(now, started, progress.every((entry) => entry.status !== "IN_PROGRESS"));
     if (finished) finishedSeenAt ??= now;
     const myBoard = boardOf(mine, answer, "when-over");
     const sees = finished || role === "SPECTATOR" || myBoard.status !== "IN_PROGRESS";
     const others = progress.map(
-      ({ bot, attempts, status, doneAtMs }): Player => ({
+      ({ bot, attempts, status, doneAtMs, typing }): Player => ({
         name: bot.name,
         you: false,
         host: bot === spec.host,
@@ -210,6 +210,8 @@ export function createFakeMatch(options: FakeOptions, spec: MatchSpec, createdAt
         attempts: attempts.length,
         solvedInMs: status === "WON" ? doneAtMs : null,
         place: null,
+        typed: finished ? 0 : typing.length,
+        draft: sees ? (finished ? [] : typing) : null,
       }),
     );
     const shownAnswer = sees ? answerView : null;
@@ -231,6 +233,8 @@ export function createFakeMatch(options: FakeOptions, spec: MatchSpec, createdAt
       attempts: mine.length,
       solvedInMs: myBoard.status === "WON" ? lastGuessAt - started : null,
       place: null,
+      typed: 0,
+      draft: sees ? [] : null,
     };
     const players = inJoinOrder(you, others);
     return finished

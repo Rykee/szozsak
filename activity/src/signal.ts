@@ -5,11 +5,11 @@ export function sleep(ms: number, signal: AbortSignal): Promise<void> {
       resolve();
       return;
     }
-    const timer = window.setTimeout(resolve, ms);
+    const timer = setTimeout(resolve, ms);
     signal.addEventListener(
       "abort",
       () => {
-        window.clearTimeout(timer);
+        clearTimeout(timer);
         resolve();
       },
       { once: true },

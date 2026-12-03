@@ -21,6 +21,8 @@ const me = {
   attempts: 1,
   solvedInMs: null,
   place: null,
+  typed: 0,
+  draft: null,
 };
 
 const other = { ...me, name: "Zsófi", you: false, host: false, letters: null };
@@ -74,6 +76,14 @@ describe("parseMatchView", () => {
     expect(view.role).toBe("PLAYER");
     expect(view.code).toBe("K7M2Q");
     expect(view.players).toHaveLength(1);
+  });
+
+  it("reads the row another player is typing, with or without its letters", () => {
+    const view = parseMatchView({ ...playing, players: [me, { ...other, typed: 2, draft: null }] });
+    expect(view.players[1]?.typed).toBe(2);
+    expect(view.players[1]?.draft).toBeNull();
+    const watched = parseMatchView({ ...spectating, players: [{ ...other, letters: [["a", "sz", "t", "a", "l"]], typed: 2, draft: ["t", "o"] }] });
+    expect(watched.players[0]?.draft).toEqual(["t", "o"]);
   });
 
   it("reads a running match with your board and the time left", () => {
@@ -151,6 +161,8 @@ describe("parseMatchView", () => {
     ["an unknown mark", { ...playing, players: [{ ...me, marks: [["BLUE"]], letters: null }] }],
     ["letters that do not match the marks", { ...finished, players: [{ ...me, letters: [["a"]] }] }],
     ["a place that is not a number", { ...finished, players: [{ ...me, place: "first" }] }],
+    ["a player without typed", { ...playing, players: [{ ...me, typed: undefined }] }],
+    ["a draft longer than typed", { ...playing, players: [{ ...other, typed: 1, draft: ["t", "o"] }] }],
     ["a non-object", "nope"],
   ])("rejects %s", (_name, body) => {
     expect(() => parseMatchView(body)).toThrow(InvalidResponse);

@@ -10,6 +10,7 @@ export type HomeActions = {
   createMatch: () => Promise<void>;
   joinMatch: (code: string) => Promise<void>;
   history: () => void;
+  leaderboard: () => void;
   /** The open matches of this Activity instance, or null where there is no instance to list. */
   openMatches: (() => Promise<OpenMatch[]>) | null;
 };
@@ -46,8 +47,11 @@ export function renderHome(root: HTMLElement, actions: HomeActions, signal: Abor
   const form = el("form", "join");
   form.append(code, join);
   const past = button("Korábbi játékok", "primary secondary home-link", actions.history);
+  const ranks = button("Ranglista", "primary secondary home-link", actions.leaderboard);
+  const links = el("div", "home-links");
+  links.append(past, ranks);
 
-  const controls = [daily, create, code, join, past];
+  const controls = [daily, create, code, join, past, ranks];
   code.addEventListener("input", () => {
     code.value = normalizeCode(code.value).slice(0, CODE_LENGTH);
     join.disabled = !isCompleteCode(code.value);
@@ -108,7 +112,7 @@ export function renderHome(root: HTMLElement, actions: HomeActions, signal: Abor
     }
   }
 
-  home.append(daily, create, open, el("p", "home-divider", "vagy csatlakozz egy játékhoz"), form, past, error);
+  home.append(daily, create, open, el("p", "home-divider", "vagy csatlakozz egy játékhoz"), form, links, error);
   root.replaceChildren(home);
   if (actions.openMatches !== null) void keepListed(actions.openMatches);
 }

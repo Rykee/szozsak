@@ -7,6 +7,8 @@ import type { DailyHistoryItem } from "./history";
 import { type HistoryTab, renderPastDaily, startHistory } from "./history-screen";
 import { type HeaderOptions, inviteButton, renderHeader, soundButton, statsButton } from "./header";
 import { renderHome } from "./home";
+import type { LeaderboardTab } from "./leaderboard";
+import { startLeaderboard } from "./leaderboard-screen";
 import type { FinishedView, MatchView } from "./match";
 import { startMatch } from "./match-screen";
 
@@ -18,6 +20,7 @@ export type Screen =
   | { kind: "daily"; game: GameView }
   | { kind: "match"; view: MatchView }
   | { kind: "history"; tab: HistoryTab }
+  | { kind: "leaderboard"; tab: LeaderboardTab }
   | { kind: "past-match"; view: FinishedView }
   | { kind: "past-daily"; item: DailyHistoryItem };
 
@@ -32,6 +35,7 @@ function headerOptions(screen: Screen, home: () => void): HeaderOptions {
       return { puzzleNumber: screen.game.puzzleNumber, onHome: home };
     case "match":
     case "history":
+    case "leaderboard":
     case "past-match":
     case "past-daily":
       return { onHome: home };
@@ -75,6 +79,7 @@ export function createApp(app: HTMLElement, backend: Backend, discord: DiscordCo
             createMatch: async () => render({ kind: "match", view: await backend.createMatch(instanceId) }),
             joinMatch: async (code) => render({ kind: "match", view: await backend.joinMatch(code) }),
             history: () => render({ kind: "history", tab: "matches" }),
+            leaderboard: () => render({ kind: "leaderboard", tab: "daily" }),
             openMatches: instanceId === null ? null : () => backend.instanceMatches(instanceId),
           },
           signal,
@@ -101,6 +106,7 @@ export function createApp(app: HTMLElement, backend: Backend, discord: DiscordCo
             fetch: () => backend.matchView(code),
             start: () => backend.startMatch(code),
             submit: (letters) => backend.submitMatchAttempt(code, letters),
+            draft: (row, letters) => backend.sendDraft(code, row, letters),
             react: (emoji) => backend.react(code, emoji),
             rematch: () => backend.rematch(code),
             join: (other) => backend.joinMatch(other),
@@ -128,6 +134,10 @@ export function createApp(app: HTMLElement, backend: Backend, discord: DiscordCo
           },
           signal,
         );
+        header.actions.append(soundButton());
+        break;
+      case "leaderboard":
+        startLeaderboard(body, screen.tab, { daily: backend.dailyLeaderboard, matches: backend.matchLeaderboard }, signal);
         header.actions.append(soundButton());
         break;
       case "past-match":

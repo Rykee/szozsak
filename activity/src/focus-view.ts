@@ -15,6 +15,7 @@ export function renderFocusedBoard(player: Player, board: Board, back: BackLink 
   const bar = el("div", "focus-bar");
   bar.append(el("span", "focus-title", boardTitle(player)));
   if (back !== null) bar.append(button(back.label, "focus-back", back.onClick));
-  view.append(bar, renderBoard(board, { current: [], revealRow: null, shake: false }), el("p", "status", boardCaption(player)));
+  const current = (player.draft ?? []).map((letter) => ({ letter, double: false }));
+  view.append(bar, renderBoard(board, { current, revealRow: null, shake: false }), el("p", "status", boardCaption(player)));
   return view;
 }

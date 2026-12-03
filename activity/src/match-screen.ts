@@ -1,5 +1,6 @@
 import { ApiError } from "./api";
 import { button, el } from "./dom";
+import { createDraftSender } from "./draft-sender";
 import { renderResults } from "./finished";
 import { launchFireworks } from "./fireworks";
 import { renderFocusedBoard } from "./focus-view";
@@ -18,6 +19,8 @@ export type MatchServices = {
   fetch: () => Promise<MatchView>;
   start: () => Promise<MatchView>;
   submit: (letters: readonly string[]) => Promise<MatchView>;
+  /** Shows the others the row you are typing. `row` counts your attempts so far. */
+  draft: (row: number, letters: readonly string[]) => Promise<void>;
   react: (emoji: string) => Promise<MatchView>;
   /** Starts the follow-up of this finished match, or joins the one somebody started. Returns the follow-up. */
   rematch: () => Promise<MatchView>;
@@ -34,6 +37,8 @@ export type MatchHooks = {
 };
 
 export const POLL_MS = 2000;
+/** Faster while the match is played, so the rows others are typing show as they type. */
+export const PLAYING_POLL_MS = 1000;
 const LOW_TIME_MS = 60_000;
 const AFTER_FINISH_MS = 900;
 const WAITING_NOTE = "Várakozás a többiekre…";
@@ -59,7 +64,8 @@ type PlayingParts = {
 
 /**
  * Runs a match in root until signal aborts: the lobby, then the board with the other players' progress, then
- * the results. Polls the server every POLL_MS until the screen is left. The countdown shows in clock.
+ * the results. Polls the server every PLAYING_POLL_MS while the match is played and every POLL_MS otherwise,
+ * until the screen is left. The countdown shows in clock.
  */
 export function startMatch(root: HTMLElement, clock: HTMLElement, initial: MatchView, services: MatchServices, hooks: MatchHooks, signal: AbortSignal): void {
   let view = initial;
@@ -84,6 +90,7 @@ export function startMatch(root: HTMLElement, clock: HTMLElement, initial: Match
   root.replaceChildren(stage, bar.element, floats.element);
   const { invite } = hooks;
   const onInvite = invite === null ? null : () => void invite().catch(() => undefined);
+  const sendDraft = createDraftSender(services.draft, signal);
 
   function later(ms: number, action: () => void): void {
     window.setTimeout(() => {
@@ -169,6 +176,7 @@ export function startMatch(root: HTMLElement, clock: HTMLElement, initial: Match
             apply(fresh);
             return boardOf(fresh);
           },
+          onType: sendDraft,
           onFinish: () => {
             finishing = false;
             play.setNote(WAITING_NOTE);
@@ -322,7 +330,7 @@ export function startMatch(root: HTMLElement, clock: HTMLElement, initial: Match
 
   async function poll(): Promise<void> {
     while (!signal.aborted) {
-      await sleep(POLL_MS, signal);
+      await sleep(view.status === "PLAYING" ? PLAYING_POLL_MS : POLL_MS, signal);
       if (signal.aborted) return;
       try {
         apply(await services.fetch());

@@ -1,5 +1,6 @@
 import { type GameView, parseGameView, parseStats, type Stats } from "./game";
 import { type DailyHistoryItem, type MatchHistoryItem, type Page, parseDailyHistory, parseMatchHistory } from "./history";
+import { type DailyEntry, type MatchEntry, parseDailyStandings, parseMatchStandings, type Standings } from "./leaderboard";
 import { type MatchView, type OpenMatch, parseMatchView, parseOpenMatches } from "./match";
 
 /** An error response from the backend, with its code such as GAME_OVER. */
@@ -52,6 +53,8 @@ export type Backend = {
   startMatch: (code: string) => Promise<MatchView>;
   matchView: (code: string) => Promise<MatchView>;
   submitMatchAttempt: (code: string, letters: readonly string[]) => Promise<MatchView>;
+  /** Shows the others the row you are typing, before you send it. `row` counts your attempts so far. */
+  sendDraft: (code: string, row: number, letters: readonly string[]) => Promise<void>;
   /** The open matches of a Discord Activity instance, newest first. */
   instanceMatches: (instanceId: string) => Promise<OpenMatch[]>;
   /** Sends one of the reaction emoji to everyone in the match. */
@@ -62,6 +65,8 @@ export type Backend = {
   matchHistory: (before: string | null) => Promise<Page<MatchHistoryItem>>;
   /** Past daily puzzles the caller played, newest first. `before` is the last puzzle number of the previous page. */
   dailyHistory: (before: number | null) => Promise<Page<DailyHistoryItem>>;
+  dailyLeaderboard: () => Promise<Standings<DailyEntry>>;
+  matchLeaderboard: () => Promise<Standings<MatchEntry>>;
 };
 
 /** The backend before login. The screens that show then never call it. */
@@ -76,11 +81,14 @@ export const loggedOut: Backend = (() => {
     startMatch: refuse,
     matchView: refuse,
     submitMatchAttempt: refuse,
+    sendDraft: refuse,
     instanceMatches: refuse,
     react: refuse,
     rematch: refuse,
     matchHistory: refuse,
     dailyHistory: refuse,
+    dailyLeaderboard: refuse,
+    matchLeaderboard: refuse,
   };
 })();
 
@@ -91,12 +99,13 @@ function matchPath(code: string, rest = ""): string {
 export function httpBackend(accessToken: string): Backend {
   const authorization = { Authorization: `Bearer ${accessToken}` };
   const get = (path: string) => request(path, { headers: authorization });
-  const post = (path: string, body?: unknown) =>
+  const send = (method: "POST" | "PUT", path: string, body?: unknown) =>
     request(path, {
-      method: "POST",
+      method,
       headers: body === undefined ? authorization : { ...authorization, "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
+  const post = (path: string, body?: unknown) => send("POST", path, body);
   return {
     today: async () => parseGameView(await get("/api/puzzle/today")),
     submitAttempt: async (puzzleNumber, letters) => parseGameView(await post("/api/puzzle/today/attempts", { puzzleNumber, letters })),
@@ -106,10 +115,15 @@ export function httpBackend(accessToken: string): Backend {
     startMatch: async (code) => parseMatchView(await post(matchPath(code, "/start"))),
     matchView: async (code) => parseMatchView(await get(matchPath(code))),
     submitMatchAttempt: async (code, letters) => parseMatchView(await post(matchPath(code, "/attempts"), { letters })),
+    sendDraft: async (code, row, letters) => {
+      await send("PUT", matchPath(code, "/draft"), { row, letters });
+    },
     instanceMatches: async (instanceId) => parseOpenMatches(await get(`/api/matches?instance=${encodeURIComponent(instanceId)}`)),
     react: async (code, emoji) => parseMatchView(await post(matchPath(code, "/reactions"), { emoji })),
     rematch: async (code) => parseMatchView(await post(matchPath(code, "/rematch"))),
     matchHistory: async (before) => parseMatchHistory(await get(`/api/matches/history?before=${encodeURIComponent(before ?? "")}`)),
     dailyHistory: async (before) => parseDailyHistory(await get(`/api/puzzle/history?before=${before ?? ""}`)),
+    dailyLeaderboard: async () => parseDailyStandings(await get("/api/leaderboard/daily")),
+    matchLeaderboard: async () => parseMatchStandings(await get("/api/leaderboard/matches")),
   };
 }

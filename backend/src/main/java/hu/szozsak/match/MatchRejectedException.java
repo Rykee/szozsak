@@ -11,6 +11,7 @@ public final class MatchRejectedException extends RuntimeException {
 		NOT_HOST(HttpStatus.FORBIDDEN, "Csak a házigazda indíthatja a játékot."),
 		NOT_IN_MATCH(HttpStatus.FORBIDDEN, "Nem vagy tagja ennek a játéknak."),
 		NOT_A_PLAYER(HttpStatus.FORBIDDEN, "Nézőként nem tippelhetsz."),
+		INVALID_DRAFT(HttpStatus.UNPROCESSABLE_CONTENT, "Érvénytelen betűk."),
 		INVALID_REACTION(HttpStatus.UNPROCESSABLE_CONTENT, "Ilyen reakció nincs."),
 		TOO_MANY_REACTIONS(HttpStatus.TOO_MANY_REQUESTS, "Lassíts egy kicsit!"),
 		MATCH_NOT_STARTED(HttpStatus.CONFLICT, "A játék még nem kezdődött el."),

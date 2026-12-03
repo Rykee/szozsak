@@ -7,6 +7,7 @@ import hu.szozsak.domain.Mark;
 import hu.szozsak.domain.Word;
 import hu.szozsak.game.AnswerView;
 import hu.szozsak.game.AttemptView;
+import hu.szozsak.leaderboard.Standings;
 import hu.szozsak.match.Match.Entry;
 import hu.szozsak.match.Match.Standing;
 import jakarta.validation.Valid;
@@ -14,18 +15,25 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Duration;
 import java.util.List;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 class MatchController {
 
 	record AttemptRequest(@NotNull List<String> letters) {
+	}
+
+	/** The letters typed so far for one row, numbered from 0, not yet submitted. The service checks them. */
+	record DraftRequest(int row, @NotNull List<String> letters) {
 	}
 
 	/** The emoji is checked against the whitelist in the service, so a missing one is an invalid reaction too. */
@@ -43,10 +51,12 @@ class MatchController {
 
 	/**
 	 * One player. Letters are null for others until the viewer sees all, the place is set only once the
-	 * match is finished, and the place is null for a player who did not solve it.
+	 * match is finished, and the place is null for a player who did not solve it. {@code typed} counts the
+	 * letters of the row the player is typing, for everyone. {@code draft} is that row's letters, and like
+	 * the letters it is null until the viewer sees all.
 	 */
 	record PlayerView(String name, boolean you, boolean host, GameStatus status, List<List<Mark>> marks,
-			List<List<String>> letters, int attempts, Long solvedInMs, Integer place) {
+			List<List<String>> letters, int attempts, Long solvedInMs, Integer place, int typed, List<String> draft) {
 	}
 
 	/** A spectator. {@code you} is true for the caller's own entry. */
@@ -71,10 +81,12 @@ class MatchController {
 
 	private final MatchService matches;
 	private final MatchListings listings;
+	private final MatchLeaderboard leaderboard;
 
-	MatchController(MatchService matches, MatchListings listings) {
+	MatchController(MatchService matches, MatchListings listings, MatchLeaderboard leaderboard) {
 		this.matches = matches;
 		this.listings = listings;
+		this.leaderboard = leaderboard;
 	}
 
 	@PostMapping("/api/matches")
@@ -120,6 +132,17 @@ class MatchController {
 		return view(matches.rematch(user, code), user);
 	}
 
+	@PutMapping("/api/matches/{code}/draft")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	void draft(@AuthenticationPrincipal DiscordUser user, @PathVariable String code, @Valid @RequestBody DraftRequest request) {
+		matches.draft(user, code, request.row(), request.letters());
+	}
+
+	@GetMapping("/api/leaderboard/matches")
+	Standings<MatchLeaderboard.Entry> leaderboard(@AuthenticationPrincipal DiscordUser user) {
+		return leaderboard.standings(user.id());
+	}
+
 	@PostMapping("/api/matches/{code}/attempts")
 	MatchView attempt(@AuthenticationPrincipal DiscordUser user, @PathVariable String code,
 			@Valid @RequestBody AttemptRequest request) {
@@ -139,6 +162,7 @@ class MatchController {
 		List<PlayerView> players = standings.stream().map(standing -> {
 			Entry entry = standing.entry();
 			boolean you = entry.id().equals(caller.id());
+			List<String> draft = snapshot.drafts().getOrDefault(entry.id(), List.of());
 			return new PlayerView(
 					entry.displayName(),
 					you,
@@ -148,7 +172,9 @@ class MatchController {
 					you || seesAll ? entry.game().attempts().stream().map(attempt -> attempt.guess().letterTexts()).toList() : null,
 					entry.game().attempts().size(),
 					match.solvedIn(entry).map(Duration::toMillis).orElse(null),
-					standing.place());
+					standing.place(),
+					draft.size(),
+					seesAll ? draft : null);
 		}).toList();
 		BoardView board = status == MatchStatus.LOBBY || role == MatchRole.SPECTATOR
 				? null

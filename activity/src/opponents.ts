@@ -5,14 +5,17 @@ import { playerKeys } from "./match-logic";
 
 const MARK_CLASS: Record<Mark, string> = { GREEN: "mini-cell--green", YELLOW: "mini-cell--yellow", GREY: "mini-cell--grey" };
 
+/** Played rows in their colors, and the row being typed as filled cells without letters. */
 function miniGrid(player: Player, wordLength: number, maxAttempts: number): HTMLElement {
   const grid = el("div", "mini");
   grid.style.setProperty("--columns", String(wordLength));
   for (let row = 0; row < maxAttempts; row++) {
     const marks = player.marks[row];
+    const typing = row === player.marks.length && player.status === "IN_PROGRESS";
     for (let column = 0; column < wordLength; column++) {
       const mark = marks?.[column];
-      grid.append(el("span", mark === undefined ? "mini-cell" : `mini-cell ${MARK_CLASS[mark]}`));
+      const cell = mark !== undefined ? `mini-cell ${MARK_CLASS[mark]}` : typing && column < player.typed ? "mini-cell mini-cell--typed" : "mini-cell";
+      grid.append(el("span", cell));
     }
   }
   return grid;
