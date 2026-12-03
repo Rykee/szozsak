@@ -1,7 +1,7 @@
 package hu.szozsak.game;
 
 import hu.szozsak.domain.DayResult;
-import hu.szozsak.domain.DiscordUserId;
+import hu.szozsak.domain.DiscordUser;
 import hu.szozsak.domain.Game;
 import hu.szozsak.domain.PlayerStats;
 import hu.szozsak.puzzle.PuzzleCalendar;
@@ -30,7 +30,7 @@ class StatsController {
 	}
 
 	@GetMapping("/api/stats")
-	StatsView stats(@AuthenticationPrincipal DiscordUserId player) {
+	StatsView stats(@AuthenticationPrincipal DiscordUser user) {
 		LocalDate today = calendar.today();
 		// A day is won when a guess has the answer's letters. It is finished when won, after the last
 		// attempt, or once the day is over.
@@ -42,7 +42,7 @@ class StatsController {
 				where a.discord_user_id = :player
 				group by a.puzzle_date
 				""")
-				.param("player", player.snowflake())
+				.param("player", user.id().snowflake())
 				.query((rs, row) -> new DayRow(rs.getObject("puzzle_date", LocalDate.class), rs.getBoolean("won"), rs.getInt("attempts")))
 				.list().stream()
 				.filter(day -> day.won() || day.attempts() >= Game.MAX_ATTEMPTS || day.date().isBefore(today))

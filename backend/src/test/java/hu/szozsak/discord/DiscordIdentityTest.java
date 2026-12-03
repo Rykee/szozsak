@@ -37,6 +37,9 @@ class DiscordIdentityTest {
 	@Autowired
 	MockMvcTester mvc;
 
+	@Autowired
+	DiscordClient discord;
+
 	@Test
 	void exchangesAGoodCode() {
 		assertThat(mvc.post().uri("/api/auth/token").contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"good-code\"}"))
@@ -59,6 +62,12 @@ class DiscordIdentityTest {
 					.hasStatusOk().bodyJson().isEqualTo("{\"userId\": \"" + FakeDiscord.USER_ID + "\"}");
 		}
 		assertThat(DISCORD.userLookups.get() - before).isLessThanOrEqualTo(1);
+	}
+
+	@Test
+	void theDisplayNameIsTheGlobalNameElseTheUsername() {
+		assertThat(discord.resolve("player-5")).hasValueSatisfying(user -> assertThat(user.displayName()).isEqualTo("Player 5"));
+		assertThat(discord.resolve("good-token")).hasValueSatisfying(user -> assertThat(user.displayName()).isEqualTo("tester"));
 	}
 
 	@Test

@@ -1,6 +1,6 @@
 package hu.szozsak.game;
 
-import hu.szozsak.domain.DiscordUserId;
+import hu.szozsak.domain.DiscordUser;
 import hu.szozsak.domain.Game;
 import hu.szozsak.domain.GameStatus;
 import hu.szozsak.domain.Word;
@@ -31,13 +31,13 @@ class GameController {
 	}
 
 	@GetMapping("/api/puzzle/today")
-	GameView today(@AuthenticationPrincipal DiscordUserId player) {
-		return view(games.today(player));
+	GameView today(@AuthenticationPrincipal DiscordUser user) {
+		return view(games.today(user.id()));
 	}
 
 	@PostMapping("/api/puzzle/today/attempts")
-	GameView attempt(@AuthenticationPrincipal DiscordUserId player, @Valid @RequestBody AttemptRequest request) {
-		return view(games.play(player, request.puzzleNumber(), Word.ofLetters(request.letters())));
+	GameView attempt(@AuthenticationPrincipal DiscordUser user, @Valid @RequestBody AttemptRequest request) {
+		return view(games.play(user.id(), request.puzzleNumber(), Word.ofLetters(request.letters())));
 	}
 
 	private static GameView view(GameService.PlayerGame playerGame) {

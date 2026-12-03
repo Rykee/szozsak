@@ -15,7 +15,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-/** Turns "Authorization: Bearer <discord token>" into a player whose principal is a DiscordUserId. */
+/** Turns "Authorization: Bearer <discord token>" into a player whose principal is a DiscordUser. */
 final class BearerTokenFilter extends OncePerRequestFilter {
 
 	private static final String PREFIX = "Bearer ";
