@@ -1,0 +1,282 @@
+package hu.szozsak.match;
+
+import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_FULL;
+import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_NOT_FOUND;
+import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_NOT_STARTED;
+import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_OVER;
+import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_STARTED;
+import static hu.szozsak.match.MatchRejectedException.Reason.NOT_HOST;
+import static hu.szozsak.match.MatchRejectedException.Reason.NOT_IN_MATCH;
+
+import hu.szozsak.domain.Attempt;
+import hu.szozsak.domain.DiscordUser;
+import hu.szozsak.domain.DiscordUserId;
+import hu.szozsak.domain.Game;
+import hu.szozsak.domain.Word;
+import hu.szozsak.game.AttemptConflictException;
+import hu.szozsak.game.GuessReader;
+import hu.szozsak.match.Match.Entry;
+import hu.szozsak.puzzle.NoAnswerWordsException;
+import hu.szozsak.puzzle.PuzzleCalendar;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Creates matches and plays them. Every time comes from the injected clock. Join and start lock the
+ * match row, so nobody joins after the start and the player limit holds.
+ */
+@Service
+public class MatchService {
+
+	/** A match as it stands at one moment. */
+	public record Snapshot(Match match, Instant now) {
+
+		public MatchStatus status() {
+			return match.status(now);
+		}
+	}
+
+	private record Stored(long id, Match match) {
+	}
+
+	private record Header(long id, Word answer, DiscordUserId host, Instant startedAt) {
+	}
+
+	private record PlayerRow(DiscordUserId id, String displayName) {
+	}
+
+	private record AttemptRow(DiscordUserId player, Word guess, Instant at) {
+	}
+
+	private static final int CODE_TRIES = 20;
+
+	private final JdbcClient jdbc;
+	private final GuessReader guesses;
+	private final PuzzleCalendar calendar;
+	private final Clock clock;
+	private final Duration timeLimit;
+	private final int maxPlayers;
+
+	MatchService(JdbcClient jdbc, GuessReader guesses, PuzzleCalendar calendar, Clock clock,
+			@Value("${szozsak.match.time-limit}") Duration timeLimit, @Value("${szozsak.match.max-players}") int maxPlayers) {
+		this.jdbc = jdbc;
+		this.guesses = guesses;
+		this.calendar = calendar;
+		this.clock = clock;
+		this.timeLimit = timeLimit;
+		this.maxPlayers = maxPlayers;
+	}
+
+	public int maxPlayers() {
+		return maxPlayers;
+	}
+
+	/** Picks the answer and a free code, and the host joins. */
+	@Transactional
+	public Snapshot create(DiscordUser host) {
+		Instant now = clock.instant();
+		long wordId = pickAnswerWord();
+		for (int tries = 0; tries < CODE_TRIES; tries++) {
+			MatchCode code = MatchCode.random();
+			Optional<Long> id = jdbc.sql("""
+					insert into match (code, word_id, host_id, created_at)
+					values (:code, :word, :host, :now)
+					on conflict (code) do nothing
+					returning id
+					""")
+					.param("code", code.value())
+					.param("word", wordId)
+					.param("host", host.id().snowflake())
+					.param("now", utc(now))
+					.query(Long.class)
+					.optional();
+			if (id.isPresent()) {
+				addPlayer(id.get(), host, now);
+				return new Snapshot(find(code, now, false).orElseThrow().match(), now);
+			}
+		}
+		throw new IllegalStateException("No free match code after " + CODE_TRIES + " tries.");
+	}
+
+	@Transactional
+	public Snapshot join(DiscordUser user, String typedCode) {
+		Instant now = clock.instant();
+		Stored stored = require(typedCode, now, true);
+		Match match = stored.match();
+		if (match.entry(user.id()).isPresent()) {
+			return new Snapshot(match, now);
+		}
+		if (match.startedAt() != null) {
+			throw new MatchRejectedException(MATCH_STARTED);
+		}
+		if (match.entries().size() >= maxPlayers) {
+			throw new MatchRejectedException(MATCH_FULL);
+		}
+		addPlayer(stored.id(), user, now);
+		return new Snapshot(find(match.code(), now, false).orElseThrow().match(), now);
+	}
+
+	/** Starts everyone's clock. Starting a match that has started changes nothing. */
+	@Transactional
+	public Snapshot start(DiscordUser user, String typedCode) {
+		Instant now = clock.instant();
+		Stored stored = require(typedCode, now, true);
+		Match match = stored.match();
+		if (!match.host().equals(user.id())) {
+			throw new MatchRejectedException(NOT_HOST);
+		}
+		if (match.startedAt() == null) {
+			jdbc.sql("update match set started_at = :now where id = :id")
+					.param("now", utc(now))
+					.param("id", stored.id())
+					.update();
+			return new Snapshot(find(match.code(), now, false).orElseThrow().match(), now);
+		}
+		return new Snapshot(match, now);
+	}
+
+	public Snapshot get(DiscordUser user, String typedCode) {
+		Instant now = clock.instant();
+		Match match = require(typedCode, now, false).match();
+		if (match.entry(user.id()).isEmpty()) {
+			throw new MatchRejectedException(NOT_IN_MATCH);
+		}
+		return new Snapshot(match, now);
+	}
+
+	/**
+	 * Plays one guess. Nothing is stored when the guess is rejected, so a rejected guess never uses up
+	 * an attempt.
+	 */
+	public Snapshot play(DiscordUser user, String typedCode, Word tiles) {
+		Instant now = clock.instant();
+		Stored stored = require(typedCode, now, false);
+		Match match = stored.match();
+		Entry entry = match.entry(user.id()).orElseThrow(() -> new MatchRejectedException(NOT_IN_MATCH));
+		switch (match.status(now)) {
+			case LOBBY -> throw new MatchRejectedException(MATCH_NOT_STARTED);
+			case FINISHED -> throw new MatchRejectedException(MATCH_OVER);
+			case PLAYING -> {
+			}
+		}
+		Word guess = guesses.read(tiles, match.answer());
+		Attempt attempt = entry.game().play(guess);
+		try {
+			jdbc.sql("""
+					insert into match_attempt (match_id, discord_user_id, attempt_no, letters, created_at)
+					values (:match, :player, :number, :letters, :now)
+					""")
+					.param("match", stored.id())
+					.param("player", user.id().snowflake())
+					.param("number", entry.game().attempts().size() + 1)
+					.param("letters", attempt.guess().key())
+					.param("now", utc(now))
+					.update();
+		} catch (DuplicateKeyException e) {
+			throw new AttemptConflictException();
+		}
+		return new Snapshot(find(match.code(), now, false).orElseThrow().match(), now);
+	}
+
+	/**
+	 * One answer word, drawn at random weighted by frequency like a weekday's daily puzzle, but never
+	 * today's daily answer: sorting by -ln(U)/weight and taking the first picks each word with
+	 * probability proportional to its weight. An unknown frequency weighs 1e-6.
+	 */
+	private long pickAnswerWord() {
+		return jdbc.sql("""
+				select w.id from word w
+				where w.is_answer and w.deleted_at is null
+					and not exists (select 1 from daily_puzzle p where p.puzzle_date = :today and p.word_id = w.id)
+				order by -ln(1 - random()) / coalesce(w.frequency, 1e-6)
+				limit 1
+				""")
+				.param("today", calendar.today())
+				.query(Long.class)
+				.optional()
+				.orElseThrow(NoAnswerWordsException::new);
+	}
+
+	private void addPlayer(long matchId, DiscordUser user, Instant now) {
+		jdbc.sql("""
+				insert into match_player (match_id, discord_user_id, display_name, joined_at)
+				values (:match, :player, :name, :now)
+				""")
+				.param("match", matchId)
+				.param("player", user.id().snowflake())
+				.param("name", user.displayName())
+				.param("now", utc(now))
+				.update();
+	}
+
+	/** A malformed code is a match that does not exist. */
+	private Stored require(String typedCode, Instant now, boolean lock) {
+		return MatchCode.parse(typedCode)
+				.flatMap(code -> find(code, now, lock))
+				.orElseThrow(() -> new MatchRejectedException(MATCH_NOT_FOUND));
+	}
+
+	/** Rebuilds each player's game from the stored attempts. The lock holds the match row until the transaction ends. */
+	private Optional<Stored> find(MatchCode code, Instant now, boolean lock) {
+		Optional<Header> header = jdbc.sql("""
+				select m.id, w.letters, m.host_id, m.started_at
+				from match m join word w on w.id = m.word_id
+				where m.code = :code
+				""" + (lock ? "for update of m" : ""))
+				.param("code", code.value())
+				.query((rs, row) -> new Header(
+						rs.getLong("id"),
+						Word.parse(rs.getString("letters")),
+						new DiscordUserId(rs.getLong("host_id")),
+						instant(rs.getObject("started_at", OffsetDateTime.class))))
+				.optional();
+		return header.map(h -> {
+			List<PlayerRow> players = jdbc.sql("""
+					select discord_user_id, display_name from match_player
+					where match_id = :id
+					order by joined_at, discord_user_id
+					""")
+					.param("id", h.id())
+					.query((rs, row) -> new PlayerRow(new DiscordUserId(rs.getLong("discord_user_id")), rs.getString("display_name")))
+					.list();
+			Map<DiscordUserId, List<AttemptRow>> attempts = jdbc.sql("""
+					select discord_user_id, letters, created_at from match_attempt
+					where match_id = :id
+					order by discord_user_id, attempt_no
+					""")
+					.param("id", h.id())
+					.query((rs, row) -> new AttemptRow(
+							new DiscordUserId(rs.getLong("discord_user_id")),
+							Word.parse(rs.getString("letters")),
+							instant(rs.getObject("created_at", OffsetDateTime.class))))
+					.list().stream()
+					.collect(Collectors.groupingBy(AttemptRow::player));
+			List<Entry> entries = players.stream().map(player -> {
+				List<AttemptRow> rows = attempts.getOrDefault(player.id(), List.of());
+				Game game = Game.replay(h.answer(), rows.stream().map(AttemptRow::guess).toList());
+				return new Entry(player.id(), player.displayName(), game, rows.stream().map(AttemptRow::at).toList());
+			}).toList();
+			return new Stored(h.id(), new Match(code, h.answer(), h.host(), h.startedAt(), timeLimit, entries));
+		});
+	}
+
+	private static OffsetDateTime utc(Instant instant) {
+		return OffsetDateTime.ofInstant(instant, ZoneOffset.UTC);
+	}
+
+	private static Instant instant(OffsetDateTime time) {
+		return time == null ? null : time.toInstant();
+	}
+}

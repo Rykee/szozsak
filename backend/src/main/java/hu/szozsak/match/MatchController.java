@@ -1,0 +1,122 @@
+package hu.szozsak.match;
+
+import hu.szozsak.domain.DiscordUser;
+import hu.szozsak.domain.Game;
+import hu.szozsak.domain.GameStatus;
+import hu.szozsak.domain.Mark;
+import hu.szozsak.domain.Word;
+import hu.szozsak.game.AnswerView;
+import hu.szozsak.game.AttemptView;
+import hu.szozsak.match.Match.Entry;
+import hu.szozsak.match.Match.Standing;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import java.time.Duration;
+import java.util.List;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+class MatchController {
+
+	record AttemptRequest(@NotNull List<String> letters) {
+	}
+
+	/** The caller's own board: the daily game's fields without the puzzle number. The answer shows once the match is finished. */
+	record BoardView(int wordLength, int maxAttempts, GameStatus status, int attemptsLeft, List<AttemptView> attempts,
+			AnswerView answer) {
+	}
+
+	/**
+	 * One player. Others' letters stay null until the match is finished, the place is set only then,
+	 * and the place is null for a player who did not solve it.
+	 */
+	record PlayerView(String name, boolean you, boolean host, GameStatus status, List<List<Mark>> marks,
+			List<List<String>> letters, int attempts, Long solvedInMs, Integer place) {
+	}
+
+	record MatchView(String code, MatchStatus status, boolean youAreHost, int maxPlayers, long timeLimitSeconds,
+			Long remainingMs, BoardView you, List<PlayerView> players) {
+	}
+
+	private final MatchService matches;
+
+	MatchController(MatchService matches) {
+		this.matches = matches;
+	}
+
+	@PostMapping("/api/matches")
+	MatchView create(@AuthenticationPrincipal DiscordUser user) {
+		return view(matches.create(user), user);
+	}
+
+	@PostMapping("/api/matches/{code}/players")
+	MatchView join(@AuthenticationPrincipal DiscordUser user, @PathVariable String code) {
+		return view(matches.join(user, code), user);
+	}
+
+	@PostMapping("/api/matches/{code}/start")
+	MatchView start(@AuthenticationPrincipal DiscordUser user, @PathVariable String code) {
+		return view(matches.start(user, code), user);
+	}
+
+	@GetMapping("/api/matches/{code}")
+	MatchView get(@AuthenticationPrincipal DiscordUser user, @PathVariable String code) {
+		return view(matches.get(user, code), user);
+	}
+
+	@PostMapping("/api/matches/{code}/attempts")
+	MatchView attempt(@AuthenticationPrincipal DiscordUser user, @PathVariable String code,
+			@Valid @RequestBody AttemptRequest request) {
+		return view(matches.play(user, code, Word.ofLetters(request.letters())), user);
+	}
+
+	private MatchView view(MatchService.Snapshot snapshot, DiscordUser caller) {
+		Match match = snapshot.match();
+		MatchStatus status = snapshot.status();
+		boolean finished = status == MatchStatus.FINISHED;
+		List<Standing> standings = finished
+				? match.ranking()
+				: match.entries().stream().map(entry -> new Standing(entry, null)).toList();
+		List<PlayerView> players = standings.stream().map(standing -> {
+			Entry entry = standing.entry();
+			boolean you = entry.id().equals(caller.id());
+			return new PlayerView(
+					entry.displayName(),
+					you,
+					entry.id().equals(match.host()),
+					entry.game().status(),
+					entry.game().attempts().stream().map(attempt -> attempt.feedback().marks()).toList(),
+					you || finished ? entry.game().attempts().stream().map(attempt -> attempt.guess().letterTexts()).toList() : null,
+					entry.game().attempts().size(),
+					match.solvedIn(entry).map(Duration::toMillis).orElse(null),
+					standing.place());
+		}).toList();
+		BoardView board = status == MatchStatus.LOBBY
+				? null
+				: board(match.entry(caller.id()).orElseThrow().game(), finished);
+		return new MatchView(
+				match.code().value(),
+				status,
+				match.host().equals(caller.id()),
+				matches.maxPlayers(),
+				match.timeLimit().toSeconds(),
+				match.remaining(snapshot.now()).map(Duration::toMillis).orElse(null),
+				board,
+				players);
+	}
+
+	private static BoardView board(Game game, boolean revealAnswer) {
+		return new BoardView(
+				Word.LENGTH,
+				Game.MAX_ATTEMPTS,
+				game.status(),
+				game.attemptsLeft(),
+				game.attempts().stream().map(AttemptView::of).toList(),
+				revealAnswer ? AnswerView.of(game.answer()) : null);
+	}
+}
