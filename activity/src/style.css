@@ -412,6 +412,10 @@ h1 {
 .finished-hint { margin: 0; color: var(--muted); font-size: 0.8rem; }
 .finished-spectators { margin: 0; color: var(--muted); font-size: 0.8rem; }
 .finished--board { gap: 0.4rem; }
+.rematch { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; justify-items: center; }
+.rematch-offer { margin: 0; font-weight: 700; }
+.rematch .form-error { margin: 0; }
+.rematch .form-error:empty { display: none; }
 
 .focus-view { width: min(100%, 21rem); margin: 0 auto; }
 .focus-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; height: 2.4rem; margin-bottom: 0.4rem; }

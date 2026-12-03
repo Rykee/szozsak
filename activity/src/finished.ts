@@ -4,12 +4,42 @@ import { type BackLink, renderFocusedBoard } from "./focus-view";
 import type { FinishedView } from "./match";
 import { type Focus, isWinner, OVERVIEW, rankingRows, resultHeadline, shownBoard, spectatorsLine, winnersLine } from "./match-logic";
 
+/** Playing again with the same people: start the follow-up match, or join the one somebody started. */
+export type RematchActions = {
+  /** A request is in flight. */
+  busy: boolean;
+  /** Why the last request failed, or an empty string. */
+  error: string;
+  create: () => void;
+  join: (code: string) => void;
+};
+
 export type ResultsActions = {
   /** Opens a player's board (or, with OVERVIEW, the ranking). */
   focus: (focus: Focus) => void;
   /** The way out of the results, such as back to the home screen. */
   leave: BackLink;
+  /** Null for a match that is only being looked back on. */
+  rematch: RematchActions | null;
 };
+
+function renderRematch(view: FinishedView, rematch: RematchActions): HTMLElement {
+  const panel = el("div", "rematch");
+  const offer = view.rematch;
+  if (offer === null) {
+    const again = button(rematch.busy ? "Új kör…" : "Új kör", "primary", rematch.create);
+    again.disabled = rematch.busy;
+    panel.append(again);
+  } else {
+    const join = button(rematch.busy ? "Csatlakozás…" : "Csatlakozás", "primary", () => rematch.join(offer.code));
+    join.disabled = rematch.busy;
+    panel.append(el("p", "rematch-offer", `${offer.hostName} új kört indított`), join);
+  }
+  const error = el("p", "form-error", rematch.error);
+  error.setAttribute("role", "alert");
+  panel.append(error);
+  return panel;
+}
 
 function headline(view: FinishedView): string {
   const me = view.players.find((player) => player.you);
@@ -38,7 +68,8 @@ function renderRanking(view: FinishedView, actions: ResultsActions): HTMLElement
   if (rankingRows(view.players).some((row) => row.key !== null)) root.append(el("p", "finished-hint", "Kattints egy játékosra a táblája megtekintéséhez."));
   const watching = spectatorsLine(view.spectators);
   if (watching !== "") root.append(el("p", "finished-spectators", watching));
-  root.append(button(actions.leave.label, "primary", actions.leave.onClick));
+  if (actions.rematch !== null) root.append(renderRematch(view, actions.rematch));
+  root.append(button(actions.leave.label, actions.rematch === null ? "primary" : "primary secondary", actions.leave.onClick));
   return root;
 }
 
@@ -68,6 +99,7 @@ export function startArchive(root: HTMLElement, view: FinishedView, leave: BackL
           draw();
         },
         leave,
+        rematch: null,
       }),
     );
   }
