@@ -9,6 +9,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
@@ -38,5 +40,11 @@ public class SecurityConfig {
 						.requestMatchers("/error").permitAll()
 						.anyRequest().denyAll())
 				.build();
+	}
+
+	/** No username/password users exist. This stops Spring Boot from generating a default one. */
+	@Bean
+	UserDetailsService noPasswordUsers() {
+		return new InMemoryUserDetailsManager();
 	}
 }

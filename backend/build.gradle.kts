@@ -47,3 +47,11 @@ tasks.withType<Test> {
 	inputs.file(testVectors)
 	systemProperty("szozsak.testVectors", testVectors.absolutePath)
 }
+
+tasks.bootJar {
+	archiveFileName = "app.jar"
+}
+
+tasks.jar {
+	enabled = false
+}

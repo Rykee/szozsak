@@ -158,15 +158,16 @@ The caller sends the `X-Admin-Key` header. The service compares it in constant t
 Step 0 git repository
  └─ PR0 scaffold
      ├─ PR1 domain core ── PR2 words + admin API ─┬─ PR3 daily puzzle ─┐
-     │                                            └─ PR6 seed lists    ├─ PR5 attempts + state ── PR7 Activity shell ── PR8 gameplay UI ── PR9 deploy ── PR10 share
+     │                                            └─ PR6 seed lists    ├─ PR5 attempts + state ── PR9 containers + deploy ── PR7 Activity shell ── PR8 gameplay UI ── PR10 share
      └─ PR4 Discord identity ──────────────────────────────────────────┘
 ```
 
 - Step 0 comes first and creates the repository. PR0 lands next. PR1 and PR4 both branch from trunk after PR0 and do not depend on each other.
 - PR2 waits for PR1. PR3 and PR6 both wait for PR2 and do not depend on each other.
-- PR5 waits for PR3 and PR4. PR7 waits for PR5. PR8 waits for PR7. PR9 waits for PR8.
+- PR5 waits for PR3 and PR4. PR9 waits for PR5. PR7 waits for PR9. PR8 waits for PR7. PR10 waits for PR8.
+- PR9 lands before PR7 because the Activity is developed against the deployed service on the server, not on this PC.
 - PR8 and PR10 change interactions. They wait for your review before merge.
-- PR9 deploys to a public host. It pauses for your explicit go.
+- PR9 deploys to your server. It pauses for your explicit go and your SSH access.
 
 ## PR sections
 
@@ -244,13 +245,13 @@ Every live check runs against the real running service in its own worktree, with
 - [ ] Perf: covered by the PR2 import bound.
 
 ### PR7: Activity shell
-- [ ] Depends on: PR5.
-- [ ] Files: `activity/**` (Vite, TypeScript, `@discord/embedded-app-sdk`), `.claude/skills/verify/**` from `/create-verification-skill`, a README section on the portal URL mapping, the nginx server block, and the SSH tunnel.
-- [ ] Change: SDK `ready()`, then `authorize` with the `identify` scope, then `/api/auth/token`, then `authenticate`, then `GET /api/puzzle/today`. The page renders a read-only grid with restored attempts. In the portal, one URL mapping sends `/` to the Activity's domain on the operator's Oracle server. That server's nginx sends `/api/` to `127.0.0.1:18080` and everything else to `127.0.0.1:15173`, with WebSocket upgrade for Vite's hot reload. During development an SSH reverse tunnel from this PC (`ssh -N -R 18080:localhost:8080 -R 15173:localhost:5173 <server>`) carries those ports to the local backend and Vite dev server, so no cloudflared is needed.
+- [ ] Depends on: PR9.
+- [ ] Files: `activity/**` (Vite, TypeScript, `@discord/embedded-app-sdk`, a multi-stage `Dockerfile` that builds with Node and serves the static files), the `frontend` service in `deploy/compose.yaml` on `127.0.0.1:18081`, `.claude/skills/verify/**` from `/create-verification-skill`, a README section on the portal URL mapping.
+- [ ] Change: SDK `ready()`, then `authorize` with the `identify` scope, then `/api/auth/token`, then `authenticate`, then `GET /api/puzzle/today`. The page renders a read-only grid with restored attempts. In the portal, one URL mapping sends `/` to `szozsak.deaths-coffer.com`. The host nginx sends `/api/` to the backend container and everything else to the frontend container. Node runs only inside the frontend image's build stage, so this PC needs no Node install. Vitest runs in the same Node image.
 - [ ] Result: launching the Activity in a test server shows the empty grid, or your restored game.
 - [ ] Unit: the client tokenizer passes `shared/test-vectors.json` under Vitest.
 - [ ] Live: launch from the App Launcher in the Discord desktop client and in Discord on the web. Take a screenshot of each. The network log shows that all calls go through `/.proxy/api`.
-- [ ] Perf: time to first rendered grid is under 2 s on the tunnel. Record the number.
+- [ ] Perf: time to first rendered grid is under 2 s through Discord. Record the number.
 
 ### PR8: Gameplay UI (review-gated)
 - [ ] Depends on: PR7.
@@ -261,14 +262,18 @@ Every live check runs against the real running service in its own worktree, with
 - [ ] Live: in Discord, play `aorta` then `torna` with the answer `torna`. The tile colors match the PR5 live check. Close and reopen the Activity, and the game is restored. Type `asszony` and see 5 tiles. Record a GIF. Wait for your review.
 - [ ] Perf: the reveal animation holds 60 fps in the Chrome performance panel.
 
-### PR9: Deploy (pauses for your go)
-- [ ] Depends on: PR8.
-- [ ] Files: `backend/Dockerfile`, deploy config for the chosen host, production URL mappings documented in the README.
-- [ ] Change: run the backend and Postgres on the operator's Oracle server behind the existing nginx, and serve the built Activity as static files from the same nginx. The URL mapping stays the same, and nginx points at the deployed service instead of the tunnel.
-- [ ] Live: play a full game in your real server from desktop and mobile.
+### PR9: Containers and server deploy (pauses for your go)
+- [ ] Depends on: PR5.
+- [ ] Files: `backend/Dockerfile`, `backend/.dockerignore`, `bootJar` named `app.jar` in `build.gradle.kts`, `deploy/compose.yaml` (Postgres and backend, ports on `127.0.0.1` only), `deploy/.env.example`, `deploy/nginx/szozsak.conf`.
+- [ ] Change: one container per service. Postgres 18 keeps its data in a named volume. The backend image builds the jar in a JDK 25 stage and runs it as a non-root user on a JRE 25 image, capped at 512 MB by default. The host nginx terminates TLS for `szozsak.deaths-coffer.com` and proxies `/api/` to `127.0.0.1:18080`.
+- [ ] Result: `docker compose --env-file .env up -d --build` in `deploy/` starts the stack.
+- [ ] Unit: the full test suite passes.
+- [ ] Live, local: the same compose file on this PC migrates a fresh database, imports words, picks a puzzle, and returns 401 without a token.
+- [ ] Live, server: after certbot issues the certificate and nginx loads the block, `https://szozsak.deaths-coffer.com/actuator/health` returns UP, and the admin API works through nginx.
+- [ ] Perf: idle memory fits the server. Measured locally: backend 234 MiB, Postgres 55 MiB.
 
 ### PR10: Share results (review-gated, optional)
-- [ ] Depends on: PR9.
+- [ ] Depends on: PR8.
 - [ ] Change: the end screen posts `Szózsák #42 4/6` and a grid of green, yellow, and black square emoji to the channel.
 
 ## What stays unproven
@@ -276,4 +281,4 @@ Every live check runs against the real running service in its own worktree, with
 - Whether Activities launch from text channels and on mobile in your server is inferred from Discord's documentation. PR7's live check proves it.
 - The guess dictionary source and its license are open until you choose one.
 - How well physical-keyboard digraph merging works for compound words is a guess until the PR8 prototype.
-- The Oracle server's CPU architecture and free memory for Java 25 and Postgres are unchecked until PR9.
+- The Oracle server's CPU architecture and free memory are unchecked. The images build on the server, so ARM and x86 both work, but a 1 GB instance would be tight.
