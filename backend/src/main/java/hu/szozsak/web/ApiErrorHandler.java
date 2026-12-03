@@ -7,8 +7,10 @@ import hu.szozsak.domain.InvalidWordException;
 import hu.szozsak.game.AttemptConflictException;
 import hu.szozsak.game.NotInWordListException;
 import hu.szozsak.game.PuzzleExpiredException;
+import hu.szozsak.match.MatchRejectedException;
 import hu.szozsak.puzzle.NoAnswerWordsException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -56,6 +58,11 @@ class ApiErrorHandler {
 	@ResponseStatus(HttpStatus.CONFLICT)
 	ApiError puzzleExpired(PuzzleExpiredException e) {
 		return new ApiError("PUZZLE_EXPIRED", e.getMessage());
+	}
+
+	@ExceptionHandler(MatchRejectedException.class)
+	ResponseEntity<ApiError> matchRejected(MatchRejectedException e) {
+		return ResponseEntity.status(e.reason().status()).body(new ApiError(e.reason().name(), e.getMessage()));
 	}
 
 	@ExceptionHandler(AttemptConflictException.class)

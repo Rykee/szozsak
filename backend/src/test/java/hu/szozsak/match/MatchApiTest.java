@@ -1,0 +1,461 @@
+package hu.szozsak.match;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.jayway.jsonpath.JsonPath;
+import hu.szozsak.TestcontainersConfiguration;
+import hu.szozsak.discord.FakeDiscord;
+import hu.szozsak.domain.DiscordUser;
+import hu.szozsak.domain.DiscordUserId;
+import hu.szozsak.domain.Word;
+import hu.szozsak.puzzle.PuzzleCalendar;
+import hu.szozsak.words.WordRepository;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
+
+@SpringBootTest(properties = "szozsak.match.max-players=3")
+@AutoConfigureMockMvc
+@Import({TestcontainersConfiguration.class, MatchApiTest.TestClock.class})
+class MatchApiTest {
+
+	static final Instant T0 = Instant.parse("2026-12-03T10:00:00Z");
+	static final MutableClock CLOCK = new MutableClock(T0);
+	static final FakeDiscord DISCORD;
+
+	static {
+		try {
+			DISCORD = new FakeDiscord();
+		} catch (IOException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	@TestConfiguration(proxyBeanMethods = false)
+	static class TestClock {
+
+		@Bean
+		@Primary
+		Clock testClock() {
+			return CLOCK;
+		}
+	}
+
+	@DynamicPropertySource
+	static void discordApi(DynamicPropertyRegistry registry) {
+		registry.add("szozsak.discord.api-base", DISCORD::baseUrl);
+	}
+
+	@Autowired
+	MockMvcTester mvc;
+
+	@Autowired
+	JdbcClient jdbc;
+
+	@Autowired
+	WordRepository words;
+
+	@Autowired
+	MatchService matches;
+
+	@Autowired
+	PuzzleCalendar calendar;
+
+	@BeforeEach
+	void theOnlyAnswerIsTorna() {
+		jdbc.sql("truncate word, daily_puzzle, attempt restart identity cascade").update();
+		words.put(Word.parse("torna"), true, null);
+		for (String guess : List.of("aorta", "kapta", "darab", "alapa", "harap")) {
+			words.put(Word.parse(guess), false, null);
+		}
+		CLOCK.set(T0);
+	}
+
+	@Test
+	void aNewMatchIsALobbyWithTheCallerAsHost() {
+		MvcTestResult created = post(1, "/api/matches");
+		assertThat(created).hasStatusOk().bodyJson().isStrictlyEqualTo("""
+				{"code": "%s", "status": "LOBBY", "youAreHost": true, "maxPlayers": 3, "timeLimitSeconds": 600,
+				 "remainingMs": null, "you": null,
+				 "players": [{"name": "Player 1", "you": true, "host": true, "status": "IN_PROGRESS", "marks": [],
+				              "letters": [], "attempts": 0, "solvedInMs": null, "place": null}]}
+				""".formatted(code(created)));
+		assertThat(code(created)).matches("[A-HJKMNP-Z2-9]{5}");
+	}
+
+	@Test
+	void theDisplayNameFallsBackToTheUsername() {
+		MvcTestResult created = mvc.post().uri("/api/matches").header("Authorization", "Bearer good-token").exchange();
+		assertThat(read(created, "$.players[0].name")).isEqualTo("tester");
+	}
+
+	@Test
+	void playersJoinWithTheCodeHoweverItIsTyped() {
+		String code = code(post(1, "/api/matches"));
+		CLOCK.advance(Duration.ofSeconds(1));
+		MvcTestResult joined = post(2, "/api/matches/" + (code.substring(0, 2) + " " + code.substring(2)).toLowerCase() + "/players");
+		assertThat(joined).hasStatusOk();
+		assertThat(read(joined, "$.status")).isEqualTo("LOBBY");
+		assertThat(read(joined, "$.youAreHost")).isEqualTo(false);
+		assertThat(read(joined, "$.players[*].name")).isEqualTo(List.of("Player 1", "Player 2"));
+		assertThat(read(joined, "$.players[*].host")).isEqualTo(List.of(true, false));
+		assertThat(read(joined, "$.players[*].you")).isEqualTo(List.of(false, true));
+	}
+
+	@Test
+	void joiningTwiceIsHarmless() {
+		String code = code(post(1, "/api/matches"));
+		post(2, "/api/matches/" + code + "/players");
+		MvcTestResult again = post(2, "/api/matches/" + code + "/players");
+		assertThat(again).hasStatusOk();
+		assertThat(read(again, "$.players.length()")).isEqualTo(2);
+	}
+
+	@Test
+	void aFullMatchRejectsAnotherPlayer() {
+		String code = code(post(1, "/api/matches"));
+		post(2, "/api/matches/" + code + "/players");
+		post(3, "/api/matches/" + code + "/players");
+		assertError(post(4, "/api/matches/" + code + "/players"), 409, "MATCH_FULL", "Ez a játék megtelt.");
+		assertThat(post(3, "/api/matches/" + code + "/players")).hasStatusOk();
+	}
+
+	@Test
+	void concurrentJoinsNeverExceedThePlayerLimit() throws Exception {
+		String code = code(post(1, "/api/matches"));
+		int threads = 8;
+		CountDownLatch start = new CountDownLatch(1);
+		ExecutorService pool = Executors.newFixedThreadPool(threads);
+		List<Future<String>> results = new ArrayList<>();
+		for (int i = 0; i < threads; i++) {
+			DiscordUser user = user(10 + i);
+			results.add(pool.submit(() -> {
+				start.await();
+				try {
+					matches.join(user, code);
+					return "ok";
+				} catch (MatchRejectedException e) {
+					return e.reason().name();
+				}
+			}));
+		}
+		start.countDown();
+		List<String> outcomes = new ArrayList<>();
+		for (Future<String> result : results) {
+			outcomes.add(result.get());
+		}
+		pool.shutdown();
+		assertThat(outcomes.stream().filter("ok"::equals).count()).isEqualTo(2);
+		assertThat(outcomes.stream().filter("MATCH_FULL"::equals).count()).isEqualTo(threads - 2);
+		assertThat(jdbc.sql("select count(*) from match_player").query(Integer.class).single()).isEqualTo(3);
+	}
+
+	@Test
+	void onlyTheHostStartsAndOnlyOnce() {
+		String code = code(post(1, "/api/matches"));
+		post(2, "/api/matches/" + code + "/players");
+		assertError(post(2, "/api/matches/" + code + "/start"), 403, "NOT_HOST", "Csak a házigazda indíthatja a játékot.");
+		assertError(post(3, "/api/matches/" + code + "/start"), 403, "NOT_HOST", "Csak a házigazda indíthatja a játékot.");
+		assertThat(get(1, code)).bodyJson().extractingPath("$.status").isEqualTo("LOBBY");
+
+		CLOCK.advance(Duration.ofSeconds(5));
+		MvcTestResult started = post(1, "/api/matches/" + code + "/start");
+		assertThat(read(started, "$.status")).isEqualTo("PLAYING");
+		assertThat(readLong(started, "$.remainingMs")).isEqualTo(600_000);
+
+		CLOCK.advance(Duration.ofSeconds(30));
+		MvcTestResult again = post(1, "/api/matches/" + code + "/start");
+		assertThat(readLong(again, "$.remainingMs")).isEqualTo(570_000);
+	}
+
+	@Test
+	void joiningAfterTheStartIsRejectedButMembersStillSeeTheMatch() {
+		String code = startedMatch(1, 2);
+		assertError(post(3, "/api/matches/" + code + "/players"), 409, "MATCH_STARTED", "Ez a játék már elkezdődött.");
+		assertThat(post(2, "/api/matches/" + code + "/players")).hasStatusOk();
+		assertThat(get(3, code)).hasStatus(403);
+	}
+
+	@Test
+	void aNonMemberCannotReadOrPlay() {
+		String code = startedMatch(1, 2);
+		assertError(get(3, code), 403, "NOT_IN_MATCH", "Nem vagy tagja ennek a játéknak.");
+		assertError(attempt(3, code, "t", "o", "r", "n", "a"), 403, "NOT_IN_MATCH", "Nem vagy tagja ennek a játéknak.");
+	}
+
+	@Test
+	void unknownAndMalformedCodesAreNotFound() {
+		for (String code : List.of("ABCDE", "nope", "K7M2O", "toolongcode")) {
+			assertError(get(1, code), 404, "MATCH_NOT_FOUND", "Nincs ilyen játék.");
+			assertError(post(1, "/api/matches/" + code + "/players"), 404, "MATCH_NOT_FOUND", "Nincs ilyen játék.");
+			assertError(post(1, "/api/matches/" + code + "/start"), 404, "MATCH_NOT_FOUND", "Nincs ilyen játék.");
+			assertError(attempt(1, code, "t", "o", "r", "n", "a"), 404, "MATCH_NOT_FOUND", "Nincs ilyen játék.");
+		}
+	}
+
+	@Test
+	void playersCannotGuessBeforeTheStart() {
+		String code = code(post(1, "/api/matches"));
+		assertError(attempt(1, code, "t", "o", "r", "n", "a"), 409, "MATCH_NOT_STARTED", "A játék még nem kezdődött el.");
+	}
+
+	@Test
+	void aMatchPlaysFromLobbyToFinishedView() {
+		String code = code(post(1, "/api/matches"));
+		CLOCK.advance(Duration.ofSeconds(1));
+		post(2, "/api/matches/" + code + "/players");
+		CLOCK.advance(Duration.ofSeconds(1));
+		MvcTestResult started = post(1, "/api/matches/" + code + "/start");
+		assertThat(started).hasStatusOk().bodyJson().isStrictlyEqualTo("""
+				{"code": "%s", "status": "PLAYING", "youAreHost": true, "maxPlayers": 3, "timeLimitSeconds": 600,
+				 "remainingMs": 600000,
+				 "you": {"wordLength": 5, "maxAttempts": 6, "status": "IN_PROGRESS", "attemptsLeft": 6, "attempts": [], "answer": null},
+				 "players": [
+				  {"name": "Player 1", "you": true, "host": true, "status": "IN_PROGRESS", "marks": [], "letters": [],
+				   "attempts": 0, "solvedInMs": null, "place": null},
+				  {"name": "Player 2", "you": false, "host": false, "status": "IN_PROGRESS", "marks": [], "letters": null,
+				   "attempts": 0, "solvedInMs": null, "place": null}]}
+				""".formatted(code));
+
+		CLOCK.advance(Duration.ofSeconds(10));
+		MvcTestResult missed = attempt(2, code, "k", "a", "p", "t", "a");
+		assertThat(missed).hasStatusOk();
+		assertThat(read(missed, "$.you.attempts[0].marks")).isEqualTo(List.of("GREY", "GREY", "GREY", "YELLOW", "GREEN"));
+		assertThat(read(missed, "$.you.attemptsLeft")).isEqualTo(5);
+
+		MvcTestResult hostSees = get(1, code);
+		assertThat(read(hostSees, "$.players[1].marks[0]")).isEqualTo(List.of("GREY", "GREY", "GREY", "YELLOW", "GREEN"));
+		assertThat(read(hostSees, "$.players[1].letters")).isNull();
+		assertThat(read(hostSees, "$.players[1].attempts")).isEqualTo(1);
+		assertThat(read(get(2, code), "$.players[1].letters[0]")).isEqualTo(List.of("k", "a", "p", "t", "a"));
+
+		CLOCK.advance(Duration.ofSeconds(10));
+		MvcTestResult hostSolved = attempt(1, code, "t", "o", "r", "n", "a");
+		assertThat(read(hostSolved, "$.status")).isEqualTo("PLAYING");
+		assertThat(read(hostSolved, "$.you.status")).isEqualTo("WON");
+		assertThat(read(hostSolved, "$.you.answer")).isNull();
+		assertThat(readLong(hostSolved, "$.players[0].solvedInMs")).isEqualTo(20_000);
+		assertThat(read(hostSolved, "$.players[0].place")).isNull();
+		assertThat(read(hostSolved, "$.players[1].letters")).isNull();
+		assertError(attempt(1, code, "k", "a", "p", "t", "a"), 409, "GAME_OVER", "A mai játéknak vége.");
+
+		CLOCK.advance(Duration.ofSeconds(10));
+		MvcTestResult finished = attempt(2, code, "t", "o", "r", "n", "a");
+		assertThat(finished).hasStatusOk();
+		assertThat(read(finished, "$.status")).isEqualTo("FINISHED");
+		assertThat(readLong(finished, "$.remainingMs")).isZero();
+		assertThat(read(finished, "$.you.answer.word")).isEqualTo("torna");
+		assertThat(read(finished, "$.you.answer.letters")).isEqualTo(List.of("t", "o", "r", "n", "a"));
+		assertThat(read(finished, "$.players[*].name")).isEqualTo(List.of("Player 1", "Player 2"));
+		assertThat(read(finished, "$.players[*].place")).isEqualTo(List.of(1, 2));
+		assertThat(read(finished, "$.players[*].attempts")).isEqualTo(List.of(1, 2));
+		assertThat(read(finished, "$.players[0].letters[0]")).isEqualTo(List.of("t", "o", "r", "n", "a"));
+
+		MvcTestResult hostAfter = get(1, code);
+		assertThat(read(hostAfter, "$.status")).isEqualTo("FINISHED");
+		assertThat(read(hostAfter, "$.you.answer.word")).isEqualTo("torna");
+		assertThat(read(hostAfter, "$.players[1].letters[0]")).isEqualTo(List.of("k", "a", "p", "t", "a"));
+		assertError(attempt(2, code, "k", "a", "p", "t", "a"), 409, "MATCH_OVER", "Vége a játéknak.");
+	}
+
+	@Test
+	void theFinishedViewListsPlayersInRankingOrder() {
+		String code = startedMatch(1, 2, 3);
+		attempt(1, code, "k", "a", "p", "t", "a");
+		CLOCK.advance(Duration.ofSeconds(10));
+		attempt(1, code, "t", "o", "r", "n", "a");
+		attempt(2, code, "t", "o", "r", "n", "a");
+		CLOCK.advance(Duration.ofSeconds(10));
+		attempt(3, code, "t", "o", "r", "n", "a");
+		MvcTestResult finished = get(1, code);
+		assertThat(read(finished, "$.status")).isEqualTo("FINISHED");
+		assertThat(read(finished, "$.players[*].name")).isEqualTo(List.of("Player 2", "Player 3", "Player 1"));
+		assertThat(read(finished, "$.players[*].place")).isEqualTo(List.of(1, 2, 3));
+	}
+
+	@Test
+	void theTimeLimitEndsTheMatchForEveryone() {
+		String code = startedMatch(1, 2);
+		attempt(1, code, "t", "o", "r", "n", "a");
+		CLOCK.advance(Duration.ofMinutes(10).minusMillis(1));
+		MvcTestResult lastMoment = get(2, code);
+		assertThat(read(lastMoment, "$.status")).isEqualTo("PLAYING");
+		assertThat(readLong(lastMoment, "$.remainingMs")).isEqualTo(1);
+		assertThat(attempt(2, code, "k", "a", "p", "t", "a")).hasStatusOk();
+
+		CLOCK.advance(Duration.ofMillis(1));
+		MvcTestResult over = get(2, code);
+		assertThat(read(over, "$.status")).isEqualTo("FINISHED");
+		assertThat(readLong(over, "$.remainingMs")).isZero();
+		assertThat(read(over, "$.you.answer.word")).isEqualTo("torna");
+		assertThat(read(over, "$.players[*].name")).isEqualTo(List.of("Player 1", "Player 2"));
+		assertThat(read(over, "$.players[*].place")).isEqualTo(Arrays.asList(1, null));
+		assertThat(read(over, "$.players[1].letters[0]")).isEqualTo(List.of("k", "a", "p", "t", "a"));
+		assertError(attempt(2, code, "t", "o", "r", "n", "a"), 409, "MATCH_OVER", "Vége a játéknak.");
+	}
+
+	@Test
+	void rejectedGuessesDoNotUseAnAttempt() {
+		String code = startedMatch(1, 2);
+		assertThat(attempt(1, code, "k", "a", "p", "t", "q")).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("NOT_IN_WORD_LIST");
+		assertThat(attempt(1, code, "k", "a", "p", "t", "ä")).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("INVALID_WORD");
+		assertThat(attempt(1, code, "a", "n", "y", "á", "d")).hasStatus(422).bodyJson().extractingPath("$.message").isEqualTo("Túl rövid.");
+		assertThat(read(get(1, code), "$.you.attemptsLeft")).isEqualTo(6);
+	}
+
+	@Test
+	void sixMissesLoseButTheMatchGoesOnForOthers() {
+		String code = startedMatch(1, 2);
+		for (int i = 0; i < 6; i++) {
+			assertThat(attempt(1, code, "k", "a", "p", "t", "a")).hasStatusOk();
+		}
+		MvcTestResult view = get(1, code);
+		assertThat(read(view, "$.status")).isEqualTo("PLAYING");
+		assertThat(read(view, "$.you.status")).isEqualTo("LOST");
+		assertThat(read(view, "$.you.answer")).isNull();
+		assertError(attempt(1, code, "t", "o", "r", "n", "a"), 409, "GAME_OVER", "A mai játéknak vége.");
+	}
+
+	@Test
+	void concurrentSubmitsNeverExceedSixAttempts() throws Exception {
+		String code = startedMatch(1, 2);
+		DiscordUser player = user(1);
+		int threads = 12;
+		CountDownLatch start = new CountDownLatch(1);
+		ExecutorService pool = Executors.newFixedThreadPool(threads);
+		List<Future<String>> results = new ArrayList<>();
+		for (int i = 0; i < threads; i++) {
+			results.add(pool.submit(() -> {
+				start.await();
+				try {
+					matches.play(player, code, Word.parse("kapta"));
+					return "ok";
+				} catch (RuntimeException e) {
+					return e.getClass().getSimpleName();
+				}
+			}));
+		}
+		start.countDown();
+		int ok = 0;
+		for (Future<String> result : results) {
+			String outcome = result.get();
+			if (outcome.equals("ok")) {
+				ok++;
+			} else {
+				assertThat(outcome).isIn("AttemptConflictException", "GameOverException");
+			}
+		}
+		pool.shutdown();
+		List<Integer> numbers = jdbc.sql("select attempt_no from match_attempt where discord_user_id = 1 order by attempt_no")
+				.query(Integer.class).list();
+		assertThat(numbers).hasSize(ok).hasSizeLessThanOrEqualTo(6);
+		for (int i = 0; i < numbers.size(); i++) {
+			assertThat(numbers.get(i)).isEqualTo(i + 1);
+		}
+	}
+
+	@Test
+	void theAnswerIsNeverTodaysDailyAnswer() {
+		words.put(Word.parse("kapta"), true, null);
+		jdbc.sql("insert into daily_puzzle (puzzle_date, word_id) select :today, id from word where letters = 't|o|r|n|a'")
+				.param("today", calendar.today()).update();
+		for (int i = 0; i < 10; i++) {
+			assertThat(post(1, "/api/matches")).hasStatusOk();
+		}
+		assertThat(jdbc.sql("select distinct w.letters from match m join word w on w.id = m.word_id").query(String.class).list())
+				.containsExactly("k|a|p|t|a");
+	}
+
+	@Test
+	void creatingNeedsAnAnswerWord() {
+		jdbc.sql("update word set is_answer = false").update();
+		assertThat(post(1, "/api/matches")).hasStatus(503).bodyJson().extractingPath("$.code").isEqualTo("NO_ANSWER_WORDS");
+	}
+
+	@Test
+	void matchesDoNotTouchTheDailyGame() {
+		String code = startedMatch(1, 2);
+		attempt(1, code, "t", "o", "r", "n", "a");
+		assertThat(jdbc.sql("select count(*) from attempt").query(Integer.class).single()).isZero();
+		assertThat(jdbc.sql("select count(*) from daily_puzzle").query(Integer.class).single()).isZero();
+	}
+
+	@Test
+	void requiresAPlayer() {
+		assertThat(mvc.post().uri("/api/matches")).hasStatus(401);
+		assertThat(mvc.get().uri("/api/matches/K7M2Q")).hasStatus(401);
+		assertThat(mvc.post().uri("/api/matches/K7M2Q/attempts").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"letters\": []}")).hasStatus(401);
+	}
+
+	/** Creates a match, has the others join one second apart, and starts it with a second between. */
+	private String startedMatch(int host, int... others) {
+		String code = code(post(host, "/api/matches"));
+		for (int other : others) {
+			CLOCK.advance(Duration.ofSeconds(1));
+			assertThat(post(other, "/api/matches/" + code + "/players")).hasStatusOk();
+		}
+		CLOCK.advance(Duration.ofSeconds(1));
+		assertThat(post(host, "/api/matches/" + code + "/start")).hasStatusOk();
+		return code;
+	}
+
+	private static DiscordUser user(int n) {
+		return new DiscordUser(new DiscordUserId(n), "Player " + n);
+	}
+
+	private static String code(MvcTestResult result) {
+		return (String) read(result, "$.code");
+	}
+
+	private static Object read(MvcTestResult result, String path) {
+		return JsonPath.read(new String(result.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8), path);
+	}
+
+	private static long readLong(MvcTestResult result, String path) {
+		Number value = (Number) read(result, path);
+		return value.longValue();
+	}
+
+	private void assertError(MvcTestResult result, int status, String code, String message) {
+		assertThat(result).hasStatus(status).bodyJson().isStrictlyEqualTo("{\"code\": \"%s\", \"message\": \"%s\"}".formatted(code, message));
+	}
+
+	private MvcTestResult post(int player, String uri) {
+		return mvc.post().uri(uri).header("Authorization", "Bearer player-" + player).exchange();
+	}
+
+	private MvcTestResult get(int player, String code) {
+		return mvc.get().uri("/api/matches/" + code).header("Authorization", "Bearer player-" + player).exchange();
+	}
+
+	private MvcTestResult attempt(int player, String code, String... letters) {
+		String json = "{\"letters\": [%s]}".formatted(String.join(", ", Arrays.stream(letters).map(l -> "\"" + l + "\"").toList()));
+		return mvc.post().uri("/api/matches/" + code + "/attempts").header("Authorization", "Bearer player-" + player)
+				.contentType(MediaType.APPLICATION_JSON).content(json).exchange();
+	}
+}
