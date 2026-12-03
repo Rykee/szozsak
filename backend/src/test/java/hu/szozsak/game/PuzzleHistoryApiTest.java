@@ -83,7 +83,7 @@ class PuzzleHistoryApiTest {
 		attempts(1, today.minusDays(1), "a|o|r|t|a", "k|a|p|t|a");
 		assertThat(history(1, "")).hasStatusOk().bodyJson().isStrictlyEqualTo("""
 				{"items": [{"puzzleNumber": %d, "date": "%s", "status": "WON",
-				            "attempts": [{"letters": ["a", "o", "r", "t", "a"], "marks": ["GREEN", "GREY", "GREY", "GREEN", "GREEN"]},
+				            "attempts": [{"letters": ["a", "o", "r", "t", "a"], "marks": ["YELLOW", "GREY", "GREY", "GREEN", "GREEN"]},
 				                         {"letters": ["k", "a", "p", "t", "a"], "marks": ["GREEN", "GREEN", "GREEN", "GREEN", "GREEN"]}],
 				            "answer": {"word": "kapta", "letters": ["k", "a", "p", "t", "a"]}}],
 				 "more": false}
@@ -110,7 +110,7 @@ class PuzzleHistoryApiTest {
 		MvcTestResult result = history(1, "");
 		assertThat(read(result, "$.items.length()")).isEqualTo(1);
 		assertThat(read(result, "$.items[0].answer.word")).isEqualTo("kapta");
-		assertThat(body(result)).doesNotContain("torna").doesNotContain("\"t\"");
+		assertThat(body(result)).doesNotContain("torna").doesNotContain("\"o\"");
 	}
 
 	@Test
