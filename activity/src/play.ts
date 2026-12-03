@@ -5,6 +5,7 @@ import type { GameView, Stats } from "./game";
 import { backspace, collapseLast, letterCount, letterFromKey, lettersOf, type Row, typeLetter } from "./input";
 import { type KeyAction, keyMarks, renderKeyboard } from "./keyboard";
 import { openResults } from "./results";
+import { sound } from "./sound";
 
 export type PlayServices = {
   submit: (puzzleNumber: number, letters: readonly string[]) => Promise<GameView>;
@@ -71,6 +72,7 @@ export function startPlay(root: HTMLElement, initial: GameView, services: PlaySe
 
   function refuse(message?: string): void {
     if (message !== undefined) say(message);
+    sound.refuse();
     shake = true;
     draw();
     window.setTimeout(() => {
@@ -89,11 +91,17 @@ export function startPlay(root: HTMLElement, initial: GameView, services: PlaySe
       return;
     }
     draw();
+    const played = game.attempts[revealed];
+    if (played !== undefined) sound.reveal(played.marks, REVEAL_STEP_MS / 1000, REVEAL_TILE_MS / 2000);
     window.setTimeout(() => {
       revealRow = null;
       coloredAttempts = game.attempts.length;
       draw();
-      if (game.status === "WON") launchFireworks();
+      if (game.status === "WON") {
+        launchFireworks();
+        sound.win();
+      }
+      if (game.status === "LOST") sound.lose();
       if (game.status !== "IN_PROGRESS") window.setTimeout(showResults, game.status === "WON" ? 1400 : 600);
     }, REVEAL_STEP_MS * (game.wordLength - 1) + REVEAL_TILE_MS);
   }
@@ -148,13 +156,16 @@ export function startPlay(root: HTMLElement, initial: GameView, services: PlaySe
           return;
         }
         row = next;
+        sound.key();
         break;
       }
       case "collapse":
         row = collapseLast(row);
+        sound.key();
         break;
       case "backspace":
         row = backspace(row);
+        sound.backspace();
         break;
       case "enter":
         void submit();

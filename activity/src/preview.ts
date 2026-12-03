@@ -6,7 +6,7 @@ import "./style.css";
 import { ApiError } from "./api";
 import type { GameView, Mark } from "./game";
 import { startPlay } from "./play";
-import { statsButton } from "./header";
+import { renderHeader, soundButton, statsButton } from "./header";
 
 // ?answer=a|sz|t|a|l picks the answer; the default is torna.
 const answer = (new URLSearchParams(window.location.search).get("answer") ?? "t|o|r|n|a").split("|");
@@ -28,11 +28,10 @@ let game: GameView = { puzzleNumber: 3, wordLength: 5, maxAttempts: 6, status: "
 
 const app = document.querySelector<HTMLElement>("#app");
 if (app !== null) {
-  const header = document.createElement("header");
-  header.innerHTML = `<img class="logo" src="/icon-192.png" alt="" width="44" height="44"><h1>Szózsák</h1><span class="puzzle-number">#3</span>`;
+  const header = renderHeader(3);
   const body = document.createElement("section");
   body.className = "screen";
-  app.replaceChildren(header, body);
+  app.replaceChildren(header.element, body);
   const controls = startPlay(body, game, {
     submit: async (_number, letters) => {
       if (letters.join("") === "xxxxx") throw new ApiError(422, "NOT_IN_WORD_LIST", "Nincs ilyen szó a szólistában.");
@@ -46,5 +45,5 @@ if (app !== null) {
     reload: async () => game,
     stats: async () => ({ played: 12, wins: 10, winRate: 83, currentStreak: 4, longestStreak: 6 }),
   });
-  header.append(statsButton(controls.showResults));
+  header.actions.append(soundButton(), statsButton(controls.showResults));
 }

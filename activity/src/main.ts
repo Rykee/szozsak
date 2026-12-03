@@ -2,7 +2,7 @@ import "./style.css";
 import { ApiError, fetchStats, fetchToday, submitAttempt } from "./api";
 import { isInsideDiscord, login } from "./discord";
 import type { GameView } from "./game";
-import { statsButton } from "./header";
+import { renderHeader, soundButton, statsButton } from "./header";
 import { startPlay } from "./play";
 
 type Screen =
@@ -15,8 +15,7 @@ const app = document.querySelector<HTMLElement>("#app");
 
 function render(screen: Screen): void {
   if (app === null) return;
-  const header = document.createElement("header");
-  header.innerHTML = `<img class="logo" src="/icon-192.png" alt="" width="44" height="44"><h1>Szózsák</h1>`;
+  const header = renderHeader(screen.kind === "ready" ? screen.game.puzzleNumber : null);
   const body = document.createElement("section");
   body.className = "screen";
   switch (screen.kind) {
@@ -32,17 +31,13 @@ function render(screen: Screen): void {
       body.textContent = screen.message;
       break;
     case "ready": {
-      const number = document.createElement("span");
-      number.className = "puzzle-number";
-      number.textContent = `#${screen.game.puzzleNumber}`;
-      header.append(number);
       const { accessToken } = screen;
       const controls = startPlay(body, screen.game, {
         submit: (puzzleNumber, letters) => submitAttempt(accessToken, puzzleNumber, letters),
         reload: () => fetchToday(accessToken),
         stats: () => fetchStats(accessToken),
       });
-      header.append(statsButton(controls.showResults));
+      header.actions.append(soundButton(), statsButton(controls.showResults));
       break;
     }
     default: {
@@ -50,7 +45,7 @@ function render(screen: Screen): void {
       return _exhaustive;
     }
   }
-  app.replaceChildren(header, body);
+  app.replaceChildren(header.element, body);
 }
 
 async function start(): Promise<void> {
