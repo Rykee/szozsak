@@ -1,5 +1,6 @@
 package hu.szozsak.match;
 
+import static hu.szozsak.match.MatchRejectedException.Reason.INVALID_REACTION;
 import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_FULL;
 import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_NOT_FOUND;
 import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_NOT_STARTED;
@@ -7,6 +8,7 @@ import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_OVER;
 import static hu.szozsak.match.MatchRejectedException.Reason.NOT_A_PLAYER;
 import static hu.szozsak.match.MatchRejectedException.Reason.NOT_HOST;
 import static hu.szozsak.match.MatchRejectedException.Reason.NOT_IN_MATCH;
+import static hu.szozsak.match.MatchRejectedException.Reason.TOO_MANY_REACTIONS;
 
 import hu.szozsak.domain.Attempt;
 import hu.szozsak.domain.DiscordUser;
@@ -40,8 +42,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class MatchService {
 
-	/** A match as it stands at one moment. */
-	public record Snapshot(Match match, Instant now) {
+	/** One reaction as clients receive it. Ids grow, so a client shows the ones above the largest id it has seen. */
+	public record ReactionEvent(long id, String name, Reaction reaction) {
+	}
+
+	/** A match as it stands at one moment, with the reactions of the last {@link #REACTION_WINDOW}, oldest first. */
+	public record Snapshot(Match match, Instant now, List<ReactionEvent> reactions) {
 
 		public MatchStatus status() {
 			return match.status(now);
@@ -61,6 +67,9 @@ public class MatchService {
 	}
 
 	private static final int CODE_TRIES = 20;
+	static final Duration REACTION_GAP = Duration.ofMillis(500);
+	static final Duration REACTION_WINDOW = Duration.ofSeconds(15);
+	private static final int REACTIONS_SHOWN = 50;
 
 	private final JdbcClient jdbc;
 	private final GuessReader guesses;
@@ -112,7 +121,7 @@ public class MatchService {
 					.optional();
 			if (id.isPresent()) {
 				addPlayer(id.get(), host, now);
-				return new Snapshot(find(code, now, false).orElseThrow().match(), now);
+				return snapshot(code, now);
 			}
 		}
 		throw new IllegalStateException("No free match code after " + CODE_TRIES + " tries.");
@@ -128,7 +137,7 @@ public class MatchService {
 		Stored stored = require(typedCode, now, true);
 		Match match = stored.match();
 		if (match.roleOf(user.id()).isPresent()) {
-			return new Snapshot(match, now);
+			return snapshot(stored, now);
 		}
 		if (match.startedAt() == null) {
 			if (match.entries().size() >= maxPlayers) {
@@ -141,7 +150,7 @@ public class MatchService {
 			}
 			addSpectator(stored.id(), user, now);
 		}
-		return new Snapshot(find(match.code(), now, false).orElseThrow().match(), now);
+		return snapshot(match.code(), now);
 	}
 
 	/** Starts everyone's clock. Starting a match that has started changes nothing. */
@@ -158,18 +167,54 @@ public class MatchService {
 					.param("now", utc(now))
 					.param("id", stored.id())
 					.update();
-			return new Snapshot(find(match.code(), now, false).orElseThrow().match(), now);
+			return snapshot(match.code(), now);
 		}
-		return new Snapshot(match, now);
+		return snapshot(stored, now);
 	}
 
 	public Snapshot get(DiscordUser user, String typedCode) {
 		Instant now = clock.instant();
-		Match match = require(typedCode, now, false).match();
-		if (match.roleOf(user.id()).isEmpty()) {
+		Stored stored = require(typedCode, now, false);
+		if (stored.match().roleOf(user.id()).isEmpty()) {
 			throw new MatchRejectedException(NOT_IN_MATCH);
 		}
-		return new Snapshot(match, now);
+		return snapshot(stored, now);
+	}
+
+	/**
+	 * Sends a reaction to everyone in the match. Any member can react at any time, but not twice within
+	 * {@link #REACTION_GAP}. The match row is locked so two quick taps cannot both pass the check.
+	 */
+	@Transactional
+	public Snapshot react(DiscordUser user, String typedCode, String emoji) {
+		Instant now = clock.instant();
+		Stored stored = require(typedCode, now, true);
+		if (stored.match().roleOf(user.id()).isEmpty()) {
+			throw new MatchRejectedException(NOT_IN_MATCH);
+		}
+		Reaction reaction = Reaction.parse(emoji).orElseThrow(() -> new MatchRejectedException(INVALID_REACTION));
+		Optional<Instant> previous = jdbc.sql("""
+				select created_at from match_reaction
+				where discord_user_id = :player
+				order by id desc
+				limit 1
+				""")
+				.param("player", user.id().snowflake())
+				.query((rs, row) -> instant(rs.getObject("created_at", OffsetDateTime.class)))
+				.optional();
+		if (previous.isPresent() && Duration.between(previous.get(), now).compareTo(REACTION_GAP) < 0) {
+			throw new MatchRejectedException(TOO_MANY_REACTIONS);
+		}
+		jdbc.sql("""
+				insert into match_reaction (match_id, discord_user_id, emoji, created_at)
+				values (:match, :player, :emoji, :now)
+				""")
+				.param("match", stored.id())
+				.param("player", user.id().snowflake())
+				.param("emoji", reaction.emoji())
+				.param("now", utc(now))
+				.update();
+		return snapshot(stored, now);
 	}
 
 	/**
@@ -207,7 +252,7 @@ public class MatchService {
 		} catch (DuplicateKeyException e) {
 			throw new AttemptConflictException();
 		}
-		return new Snapshot(find(match.code(), now, false).orElseThrow().match(), now);
+		return snapshot(match.code(), now);
 	}
 
 	/**
@@ -251,6 +296,36 @@ public class MatchService {
 				.param("name", user.displayName())
 				.param("now", utc(now))
 				.update();
+	}
+
+	private Snapshot snapshot(MatchCode code, Instant now) {
+		return snapshot(find(code, now, false).orElseThrow(), now);
+	}
+
+	private Snapshot snapshot(Stored stored, Instant now) {
+		return new Snapshot(stored.match(), now, reactions(stored.id(), now));
+	}
+
+	/** The newest reactions of the window, oldest first. The sender's name is the one they joined with. */
+	private List<ReactionEvent> reactions(long matchId, Instant now) {
+		List<ReactionEvent> newestFirst = jdbc.sql("""
+				select r.id, r.emoji,
+					coalesce(
+						(select p.display_name from match_player p where p.match_id = r.match_id and p.discord_user_id = r.discord_user_id),
+						(select s.display_name from match_spectator s where s.match_id = r.match_id and s.discord_user_id = r.discord_user_id)
+					) as name
+				from match_reaction r
+				where r.match_id = :id and r.created_at > :since
+				order by r.id desc
+				limit :limit
+				""")
+				.param("id", matchId)
+				.param("since", utc(now.minus(REACTION_WINDOW)))
+				.param("limit", REACTIONS_SHOWN)
+				.query((rs, row) -> new ReactionEvent(rs.getLong("id"), rs.getString("name"),
+						Reaction.parse(rs.getString("emoji")).orElseThrow()))
+				.list();
+		return newestFirst.reversed();
 	}
 
 	/** Reads a match without a lock and without checking who asks. For listings that pick what to show. */

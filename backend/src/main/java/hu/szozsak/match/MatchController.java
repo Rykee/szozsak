@@ -28,6 +28,10 @@ class MatchController {
 	record AttemptRequest(@NotNull List<String> letters) {
 	}
 
+	/** The emoji is checked against the whitelist in the service, so a missing one is an invalid reaction too. */
+	record ReactionRequest(String emoji) {
+	}
+
 	/** The Discord Activity instance the match is created in. Both the body and the id are optional. */
 	record CreateRequest(@Size(max = 200) String instanceId) {
 	}
@@ -49,13 +53,16 @@ class MatchController {
 	record SpectatorView(String name, boolean you) {
 	}
 
+	record ReactionView(long id, String name, String emoji) {
+	}
+
 	/**
 	 * The match as one member sees it. {@code you} is null in the lobby and for a spectator, who has no
 	 * board. {@code answer} is set when the viewer sees all.
 	 */
 	record MatchView(String code, MatchStatus status, MatchRole role, boolean youAreHost, int maxPlayers,
 			long timeLimitSeconds, Long remainingMs, BoardView you, List<PlayerView> players,
-			List<SpectatorView> spectators, AnswerView answer) {
+			List<SpectatorView> spectators, AnswerView answer, List<ReactionView> reactions) {
 	}
 
 	private final MatchService matches;
@@ -89,6 +96,12 @@ class MatchController {
 	@GetMapping("/api/matches/{code}")
 	MatchView get(@AuthenticationPrincipal DiscordUser user, @PathVariable String code) {
 		return view(matches.get(user, code), user);
+	}
+
+	@PostMapping("/api/matches/{code}/reactions")
+	MatchView react(@AuthenticationPrincipal DiscordUser user, @PathVariable String code,
+			@RequestBody ReactionRequest request) {
+		return view(matches.react(user, code, request.emoji()), user);
 	}
 
 	@PostMapping("/api/matches/{code}/attempts")
@@ -138,7 +151,10 @@ class MatchController {
 				board,
 				players,
 				spectators,
-				answer);
+				answer,
+				snapshot.reactions().stream()
+						.map(event -> new ReactionView(event.id(), event.name(), event.reaction().emoji()))
+						.toList());
 	}
 
 	private static BoardView board(Game game, AnswerView answer) {

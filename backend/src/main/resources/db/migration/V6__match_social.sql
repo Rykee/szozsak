@@ -27,3 +27,5 @@ create table match_reaction (
     created_at      timestamptz not null
 );
 create index match_reaction_by_match on match_reaction (match_id, id);
+-- The rate limit reads a user's latest reaction.
+create index match_reaction_by_user on match_reaction (discord_user_id, id);
