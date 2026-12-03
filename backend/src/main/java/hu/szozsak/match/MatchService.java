@@ -4,7 +4,7 @@ import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_FULL;
 import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_NOT_FOUND;
 import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_NOT_STARTED;
 import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_OVER;
-import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_STARTED;
+import static hu.szozsak.match.MatchRejectedException.Reason.NOT_A_PLAYER;
 import static hu.szozsak.match.MatchRejectedException.Reason.NOT_HOST;
 import static hu.szozsak.match.MatchRejectedException.Reason.NOT_IN_MATCH;
 
@@ -68,15 +68,18 @@ public class MatchService {
 	private final Clock clock;
 	private final Duration timeLimit;
 	private final int maxPlayers;
+	private final int maxSpectators;
 
 	MatchService(JdbcClient jdbc, GuessReader guesses, PuzzleCalendar calendar, Clock clock,
-			@Value("${szozsak.match.time-limit}") Duration timeLimit, @Value("${szozsak.match.max-players}") int maxPlayers) {
+			@Value("${szozsak.match.time-limit}") Duration timeLimit, @Value("${szozsak.match.max-players}") int maxPlayers,
+			@Value("${szozsak.match.max-spectators}") int maxSpectators) {
 		this.jdbc = jdbc;
 		this.guesses = guesses;
 		this.calendar = calendar;
 		this.clock = clock;
 		this.timeLimit = timeLimit;
 		this.maxPlayers = maxPlayers;
+		this.maxSpectators = maxSpectators;
 	}
 
 	public int maxPlayers() {
@@ -110,21 +113,29 @@ public class MatchService {
 		throw new IllegalStateException("No free match code after " + CODE_TRIES + " tries.");
 	}
 
+	/**
+	 * Joins as a player while the match is in the lobby and as a spectator once it has started. Joining
+	 * again keeps the role you have.
+	 */
 	@Transactional
 	public Snapshot join(DiscordUser user, String typedCode) {
 		Instant now = clock.instant();
 		Stored stored = require(typedCode, now, true);
 		Match match = stored.match();
-		if (match.entry(user.id()).isPresent()) {
+		if (match.roleOf(user.id()).isPresent()) {
 			return new Snapshot(match, now);
 		}
-		if (match.startedAt() != null) {
-			throw new MatchRejectedException(MATCH_STARTED);
+		if (match.startedAt() == null) {
+			if (match.entries().size() >= maxPlayers) {
+				throw new MatchRejectedException(MATCH_FULL);
+			}
+			addPlayer(stored.id(), user, now);
+		} else {
+			if (match.spectators().size() >= maxSpectators) {
+				throw new MatchRejectedException(MATCH_FULL);
+			}
+			addSpectator(stored.id(), user, now);
 		}
-		if (match.entries().size() >= maxPlayers) {
-			throw new MatchRejectedException(MATCH_FULL);
-		}
-		addPlayer(stored.id(), user, now);
 		return new Snapshot(find(match.code(), now, false).orElseThrow().match(), now);
 	}
 
@@ -150,7 +161,7 @@ public class MatchService {
 	public Snapshot get(DiscordUser user, String typedCode) {
 		Instant now = clock.instant();
 		Match match = require(typedCode, now, false).match();
-		if (match.entry(user.id()).isEmpty()) {
+		if (match.roleOf(user.id()).isEmpty()) {
 			throw new MatchRejectedException(NOT_IN_MATCH);
 		}
 		return new Snapshot(match, now);
@@ -164,7 +175,11 @@ public class MatchService {
 		Instant now = clock.instant();
 		Stored stored = require(typedCode, now, false);
 		Match match = stored.match();
-		Entry entry = match.entry(user.id()).orElseThrow(() -> new MatchRejectedException(NOT_IN_MATCH));
+		MatchRole role = match.roleOf(user.id()).orElseThrow(() -> new MatchRejectedException(NOT_IN_MATCH));
+		if (role == MatchRole.SPECTATOR) {
+			throw new MatchRejectedException(NOT_A_PLAYER);
+		}
+		Entry entry = match.entry(user.id()).orElseThrow();
 		switch (match.status(now)) {
 			case LOBBY -> throw new MatchRejectedException(MATCH_NOT_STARTED);
 			case FINISHED -> throw new MatchRejectedException(MATCH_OVER);
@@ -221,6 +236,18 @@ public class MatchService {
 				.update();
 	}
 
+	private void addSpectator(long matchId, DiscordUser user, Instant now) {
+		jdbc.sql("""
+				insert into match_spectator (match_id, discord_user_id, display_name, joined_at)
+				values (:match, :player, :name, :now)
+				""")
+				.param("match", matchId)
+				.param("player", user.id().snowflake())
+				.param("name", user.displayName())
+				.param("now", utc(now))
+				.update();
+	}
+
 	/** A malformed code is a match that does not exist. */
 	private Stored require(String typedCode, Instant now, boolean lock) {
 		return MatchCode.parse(typedCode)
@@ -268,7 +295,15 @@ public class MatchService {
 				Game game = Game.replay(h.answer(), rows.stream().map(AttemptRow::guess).toList());
 				return new Entry(player.id(), player.displayName(), game, rows.stream().map(AttemptRow::at).toList());
 			}).toList();
-			return new Stored(h.id(), new Match(code, h.answer(), h.host(), h.startedAt(), timeLimit, entries));
+			List<Match.Spectator> spectators = jdbc.sql("""
+					select discord_user_id, display_name from match_spectator
+					where match_id = :id
+					order by joined_at, discord_user_id
+					""")
+					.param("id", h.id())
+					.query((rs, row) -> new Match.Spectator(new DiscordUserId(rs.getLong("discord_user_id")), rs.getString("display_name")))
+					.list();
+			return new Stored(h.id(), new Match(code, h.answer(), h.host(), h.startedAt(), timeLimit, entries, spectators));
 		});
 	}
 

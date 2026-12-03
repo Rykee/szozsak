@@ -18,6 +18,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -38,7 +39,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
-@SpringBootTest(properties = "szozsak.match.max-players=3")
+@SpringBootTest(properties = {"szozsak.match.max-players=3", "szozsak.match.max-spectators=2"})
 @AutoConfigureMockMvc
 @Import({TestcontainersConfiguration.class, MatchApiTest.TestClock.class})
 class MatchApiTest {
@@ -99,10 +100,11 @@ class MatchApiTest {
 	void aNewMatchIsALobbyWithTheCallerAsHost() {
 		MvcTestResult created = post(1, "/api/matches");
 		assertThat(created).hasStatusOk().bodyJson().isStrictlyEqualTo("""
-				{"code": "%s", "status": "LOBBY", "youAreHost": true, "maxPlayers": 3, "timeLimitSeconds": 600,
-				 "remainingMs": null, "you": null,
+				{"code": "%s", "status": "LOBBY", "role": "PLAYER", "youAreHost": true, "maxPlayers": 3,
+				 "timeLimitSeconds": 600, "remainingMs": null, "you": null,
 				 "players": [{"name": "Player 1", "you": true, "host": true, "status": "IN_PROGRESS", "marks": [],
-				              "letters": [], "attempts": 0, "solvedInMs": null, "place": null}]}
+				              "letters": [], "attempts": 0, "solvedInMs": null, "place": null}],
+				 "spectators": [], "answer": null}
 				""".formatted(code(created)));
 		assertThat(code(created)).matches("[A-HJKMNP-Z2-9]{5}");
 	}
@@ -193,11 +195,123 @@ class MatchApiTest {
 	}
 
 	@Test
-	void joiningAfterTheStartIsRejectedButMembersStillSeeTheMatch() {
+	void joiningAfterTheStartMakesYouASpectator() {
 		String code = startedMatch(1, 2);
-		assertError(post(3, "/api/matches/" + code + "/players"), 409, "MATCH_STARTED", "Ez a játék már elkezdődött.");
+		MvcTestResult joined = post(3, "/api/matches/" + code + "/players");
+		assertThat(joined).hasStatusOk();
+		assertThat(read(joined, "$.role")).isEqualTo("SPECTATOR");
+		assertThat(read(joined, "$.status")).isEqualTo("PLAYING");
+		assertThat(read(joined, "$.youAreHost")).isEqualTo(false);
+		assertThat(read(joined, "$.you")).isNull();
+		assertThat(read(joined, "$.players[*].name")).isEqualTo(List.of("Player 1", "Player 2"));
+		assertThat(read(joined, "$.spectators")).isEqualTo(List.of(Map.of("name", "Player 3", "you", true)));
 		assertThat(post(2, "/api/matches/" + code + "/players")).hasStatusOk();
-		assertThat(get(3, code)).hasStatus(403);
+		assertThat(read(get(1, code), "$.spectators")).isEqualTo(List.of(Map.of("name", "Player 3", "you", false)));
+		assertThat(read(get(3, code), "$.role")).isEqualTo("SPECTATOR");
+	}
+
+	@Test
+	void rejoiningKeepsYourRole() {
+		String code = startedMatch(1, 2);
+		post(3, "/api/matches/" + code + "/players");
+		assertThat(read(post(3, "/api/matches/" + code + "/players"), "$.spectators.length()")).isEqualTo(1);
+		assertThat(read(post(2, "/api/matches/" + code + "/players"), "$.role")).isEqualTo("PLAYER");
+		assertThat(jdbc.sql("select count(*) from match_player").query(Integer.class).single()).isEqualTo(2);
+	}
+
+	@Test
+	void aSpectatorSeesEveryonesRealBoardsAndTheAnswerWhileTheyPlay() {
+		String code = startedMatch(1, 2);
+		attempt(1, code, "k", "a", "p", "t", "a");
+		attempt(2, code, "a", "o", "r", "t", "a");
+		MvcTestResult watching = post(3, "/api/matches/" + code + "/players");
+		assertThat(read(watching, "$.status")).isEqualTo("PLAYING");
+		assertThat(read(watching, "$.players[0].letters[0]")).isEqualTo(List.of("k", "a", "p", "t", "a"));
+		assertThat(read(watching, "$.players[1].letters[0]")).isEqualTo(List.of("a", "o", "r", "t", "a"));
+		assertThat(read(watching, "$.players[1].marks[0]")).isEqualTo(List.of("GREY", "GREEN", "GREEN", "YELLOW", "GREEN"));
+		assertThat(read(watching, "$.answer.word")).isEqualTo("torna");
+		assertThat(read(watching, "$.answer.letters")).isEqualTo(List.of("t", "o", "r", "n", "a"));
+		assertThat(read(watching, "$.players[*].place")).isEqualTo(Arrays.asList(null, null));
+	}
+
+	@Test
+	void aSpectatorCannotGuess() {
+		String code = startedMatch(1, 2);
+		post(3, "/api/matches/" + code + "/players");
+		assertError(attempt(3, code, "t", "o", "r", "n", "a"), 403, "NOT_A_PLAYER", "Nézőként nem tippelhetsz.");
+		assertThat(jdbc.sql("select count(*) from match_attempt").query(Integer.class).single()).isZero();
+	}
+
+	@Test
+	void spectatorsDoNotCountTowardTheMaximumOfPlayers() {
+		String code = startedMatch(1, 2, 3);
+		assertThat(post(4, "/api/matches/" + code + "/players")).hasStatusOk();
+		assertThat(post(5, "/api/matches/" + code + "/players")).hasStatusOk();
+		assertThat(read(get(1, code), "$.players.length()")).isEqualTo(3);
+	}
+
+	@Test
+	void thereIsACapOnSpectators() {
+		String code = startedMatch(1, 2);
+		assertThat(post(3, "/api/matches/" + code + "/players")).hasStatusOk();
+		assertThat(post(4, "/api/matches/" + code + "/players")).hasStatusOk();
+		assertError(post(5, "/api/matches/" + code + "/players"), 409, "MATCH_FULL", "Ez a játék megtelt.");
+		assertThat(post(4, "/api/matches/" + code + "/players")).hasStatusOk();
+	}
+
+	@Test
+	void aSpectatorIsNotRankedWhenTheMatchEnds() {
+		String code = startedMatch(1, 2);
+		post(3, "/api/matches/" + code + "/players");
+		attempt(1, code, "t", "o", "r", "n", "a");
+		MvcTestResult finished = attempt(2, code, "t", "o", "r", "n", "a");
+		assertThat(read(finished, "$.status")).isEqualTo("FINISHED");
+		MvcTestResult seen = get(3, code);
+		assertThat(read(seen, "$.players[*].name")).isEqualTo(List.of("Player 1", "Player 2"));
+		assertThat(read(seen, "$.players[*].place")).isEqualTo(List.of(1, 1));
+		assertThat(read(seen, "$.spectators[*].name")).isEqualTo(List.of("Player 3"));
+	}
+
+	@Test
+	void aFinishedPlayerSeesOthersLettersAndTheAnswerWhileSomeoneStillPlays() {
+		String code = startedMatch(1, 2, 3);
+		attempt(2, code, "k", "a", "p", "t", "a");
+		MvcTestResult won = attempt(1, code, "t", "o", "r", "n", "a");
+		assertThat(read(won, "$.status")).isEqualTo("PLAYING");
+		assertThat(read(won, "$.answer.word")).isEqualTo("torna");
+		assertThat(read(won, "$.you.answer.word")).isEqualTo("torna");
+		assertThat(read(won, "$.players[1].letters[0]")).isEqualTo(List.of("k", "a", "p", "t", "a"));
+		assertThat(read(won, "$.players[2].letters")).isEqualTo(List.of());
+		assertThat(read(won, "$.players[*].place")).isEqualTo(Arrays.asList(null, null, null));
+	}
+
+	@Test
+	void aPlayerWhoLostSeesTheAnswerAndOthersLettersWhileSomeoneStillPlays() {
+		String code = startedMatch(1, 2);
+		attempt(2, code, "k", "a", "p", "t", "a");
+		for (int i = 0; i < 6; i++) {
+			attempt(1, code, "h", "a", "r", "a", "p");
+		}
+		MvcTestResult lost = get(1, code);
+		assertThat(read(lost, "$.status")).isEqualTo("PLAYING");
+		assertThat(read(lost, "$.you.status")).isEqualTo("LOST");
+		assertThat(read(lost, "$.answer.word")).isEqualTo("torna");
+		assertThat(read(lost, "$.you.answer.word")).isEqualTo("torna");
+		assertThat(read(lost, "$.players[1].letters[0]")).isEqualTo(List.of("k", "a", "p", "t", "a"));
+	}
+
+	@Test
+	void aPlayerStillPlayingSeesNeitherTheAnswerNorOthersLetters() {
+		String code = startedMatch(1, 2);
+		attempt(1, code, "t", "o", "r", "n", "a");
+		attempt(2, code, "k", "a", "p", "t", "a");
+		MvcTestResult playing = get(2, code);
+		assertThat(read(playing, "$.status")).isEqualTo("PLAYING");
+		assertThat(read(playing, "$.answer")).isNull();
+		assertThat(read(playing, "$.you.answer")).isNull();
+		assertThat(read(playing, "$.players[0].letters")).isNull();
+		assertThat(read(playing, "$.players[0].marks[0]")).isEqualTo(List.of("GREEN", "GREEN", "GREEN", "GREEN", "GREEN"));
+		assertThat(read(playing, "$.players[1].letters[0]")).isEqualTo(List.of("k", "a", "p", "t", "a"));
 	}
 
 	@Test
@@ -231,14 +345,15 @@ class MatchApiTest {
 		CLOCK.advance(Duration.ofSeconds(1));
 		MvcTestResult started = post(1, "/api/matches/" + code + "/start");
 		assertThat(started).hasStatusOk().bodyJson().isStrictlyEqualTo("""
-				{"code": "%s", "status": "PLAYING", "youAreHost": true, "maxPlayers": 3, "timeLimitSeconds": 600,
+				{"code": "%s", "status": "PLAYING", "role": "PLAYER", "youAreHost": true, "maxPlayers": 3, "timeLimitSeconds": 600,
 				 "remainingMs": 600000,
 				 "you": {"wordLength": 5, "maxAttempts": 6, "status": "IN_PROGRESS", "attemptsLeft": 6, "attempts": [], "answer": null},
 				 "players": [
 				  {"name": "Player 1", "you": true, "host": true, "status": "IN_PROGRESS", "marks": [], "letters": [],
 				   "attempts": 0, "solvedInMs": null, "place": null},
 				  {"name": "Player 2", "you": false, "host": false, "status": "IN_PROGRESS", "marks": [], "letters": null,
-				   "attempts": 0, "solvedInMs": null, "place": null}]}
+				   "attempts": 0, "solvedInMs": null, "place": null}],
+				 "spectators": [], "answer": null}
 				""".formatted(code));
 
 		CLOCK.advance(Duration.ofSeconds(10));
@@ -257,10 +372,11 @@ class MatchApiTest {
 		MvcTestResult hostSolved = attempt(1, code, "t", "o", "r", "n", "a");
 		assertThat(read(hostSolved, "$.status")).isEqualTo("PLAYING");
 		assertThat(read(hostSolved, "$.you.status")).isEqualTo("WON");
-		assertThat(read(hostSolved, "$.you.answer")).isNull();
+		assertThat(read(hostSolved, "$.you.answer.word")).isEqualTo("torna");
 		assertThat(readLong(hostSolved, "$.players[0].solvedInMs")).isEqualTo(20_000);
 		assertThat(read(hostSolved, "$.players[0].place")).isNull();
-		assertThat(read(hostSolved, "$.players[1].letters")).isNull();
+		assertThat(read(hostSolved, "$.players[1].letters[0]")).isEqualTo(List.of("k", "a", "p", "t", "a"));
+		assertThat(read(get(2, code), "$.players[0].letters")).isNull();
 		assertError(attempt(1, code, "k", "a", "p", "t", "a"), 409, "GAME_OVER", "A mai játéknak vége.");
 
 		CLOCK.advance(Duration.ofSeconds(10));
@@ -336,7 +452,7 @@ class MatchApiTest {
 		MvcTestResult view = get(1, code);
 		assertThat(read(view, "$.status")).isEqualTo("PLAYING");
 		assertThat(read(view, "$.you.status")).isEqualTo("LOST");
-		assertThat(read(view, "$.you.answer")).isNull();
+		assertThat(read(view, "$.you.answer.word")).isEqualTo("torna");
 		assertError(attempt(1, code, "t", "o", "r", "n", "a"), 409, "GAME_OVER", "A mai játéknak vége.");
 	}
 
