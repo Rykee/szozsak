@@ -1,4 +1,6 @@
-# Runs on the server: docker compose --env-file .env up -d --build
+# Runs on the server. GitHub Actions builds the images on every push to main, pushes them to Nexus,
+# and runs deploy/remote-deploy.sh, which pulls the tag in SZOZSAK_TAG (the commit hash, kept in .env).
+# deploy/deploy.sh is the manual fallback: it builds the images on the server, tagged "local".
 # Containers publish only on 127.0.0.1. The host's nginx terminates TLS and proxies to them.
 name: szozsak
 
@@ -19,6 +21,7 @@ services:
       retries: 20
 
   backend:
+    image: nexus.deaths-coffer.com/szozsak/backend:${SZOZSAK_TAG:-local}
     build: ../backend
     restart: unless-stopped
     depends_on:
@@ -38,6 +41,7 @@ services:
       - "127.0.0.1:18080:8080"
 
   frontend:
+    image: nexus.deaths-coffer.com/szozsak/frontend:${SZOZSAK_TAG:-local}
     build:
       context: ../activity
       args:

@@ -30,6 +30,8 @@ git archive --format=tar HEAD "${paths[@]}" | ssh "${ssh_opts[@]}" "$target" '
 			"$(openssl rand -hex 24)" "$(openssl rand -hex 24)" > .env
 		echo "Created ~/szozsak/deploy/.env with new secrets."
 	fi
+	# A manual deploy builds on the server and records the "local" tag for later restarts.
+	if grep -q "^SZOZSAK_TAG=" .env; then sed -i "s/^SZOZSAK_TAG=.*/SZOZSAK_TAG=local/" .env; else echo "SZOZSAK_TAG=local" >> .env; fi
 	sudo docker compose --env-file .env up -d --build --remove-orphans
 	sudo docker image prune -f --filter label=com.docker.compose.project=szozsak > /dev/null
 '
