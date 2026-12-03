@@ -1,11 +1,12 @@
 import type { GameView, Mark } from "./game";
+import { letterCount, type Row } from "./input";
 
 const MARK_CLASS: Record<Mark, string> = { GREEN: "tile--green", YELLOW: "tile--yellow", GREY: "tile--grey" };
 const MARK_COLOR: Record<Mark, string> = { GREEN: "var(--green)", YELLOW: "var(--yellow)", GREY: "var(--grey)" };
 
 export type BoardOptions = {
   /** The row being typed. */
-  current: readonly string[];
+  current: Row;
   /** The index of a just-played row to flip over, or null. */
   revealRow: number | null;
   /** Whether the typed row shakes, after a refused key or guess. */
@@ -50,6 +51,16 @@ function tile(text: string | undefined, revealIndex: number | null): HTMLElement
   return element;
 }
 
+function doubleTile(letter: string, revealIndex: number | null): HTMLElement {
+  const element = tile(letter[0] + letter, revealIndex);
+  element.classList.add("tile--double");
+  const count = document.createElement("span");
+  count.className = "tile-count";
+  count.textContent = "2";
+  element.append(count);
+  return element;
+}
+
 function playedTile(cell: Cell, reveal: boolean): HTMLElement {
   const revealIndex = reveal ? cell.column : null;
   if (cell.kind === "single") {
@@ -58,8 +69,7 @@ function playedTile(cell: Cell, reveal: boolean): HTMLElement {
     return element;
   }
   const [first, second] = cell.marks;
-  const element = tile(cell.letter[0] + cell.letter, revealIndex);
-  element.classList.add("tile--double");
+  const element = doubleTile(cell.letter, revealIndex);
   if (first === second) {
     element.classList.add(MARK_CLASS[first]);
   } else {
@@ -67,10 +77,6 @@ function playedTile(cell: Cell, reveal: boolean): HTMLElement {
     element.style.setProperty("--mark-a", MARK_COLOR[first]);
     element.style.setProperty("--mark-b", MARK_COLOR[second]);
   }
-  const count = document.createElement("span");
-  count.className = "tile-count";
-  count.textContent = "2";
-  element.append(count);
   return element;
 }
 
@@ -89,8 +95,12 @@ export function renderBoard(game: GameView, options: BoardOptions): HTMLElement 
         rowElement.append(playedTile(cell, row === options.revealRow));
       }
     } else {
-      for (let column = 0; column < game.wordLength; column++) {
-        rowElement.append(tile(typing ? options.current[column] : undefined, null));
+      const current = typing ? options.current : [];
+      for (const typed of current) {
+        rowElement.append(typed.double ? doubleTile(typed.letter, null) : tile(typed.letter, null));
+      }
+      for (let column = letterCount(current); column < game.wordLength; column++) {
+        rowElement.append(tile(undefined, null));
       }
     }
     board.append(rowElement);

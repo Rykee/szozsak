@@ -1,4 +1,4 @@
-import { type GameView, parseGameView } from "./game";
+import { type GameView, parseGameView, parseStats, type Stats } from "./game";
 
 /** An error response from the backend, with its code such as GAME_OVER. */
 export class ApiError extends Error {
@@ -47,4 +47,8 @@ export async function submitAttempt(accessToken: string, puzzleNumber: number, l
       body: JSON.stringify({ puzzleNumber, letters }),
     }),
   );
+}
+
+export async function fetchStats(accessToken: string): Promise<Stats> {
+  return parseStats(await request("/api/stats", { headers: { Authorization: `Bearer ${accessToken}` } }));
 }

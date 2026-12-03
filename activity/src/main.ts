@@ -1,7 +1,8 @@
 import "./style.css";
-import { ApiError, fetchToday, submitAttempt } from "./api";
+import { ApiError, fetchStats, fetchToday, submitAttempt } from "./api";
 import { isInsideDiscord, login } from "./discord";
 import type { GameView } from "./game";
+import { statsButton } from "./header";
 import { startPlay } from "./play";
 
 type Screen =
@@ -36,10 +37,12 @@ function render(screen: Screen): void {
       number.textContent = `#${screen.game.puzzleNumber}`;
       header.append(number);
       const { accessToken } = screen;
-      startPlay(body, screen.game, {
+      const controls = startPlay(body, screen.game, {
         submit: (puzzleNumber, letters) => submitAttempt(accessToken, puzzleNumber, letters),
         reload: () => fetchToday(accessToken),
+        stats: () => fetchStats(accessToken),
       });
+      header.append(statsButton(controls.showResults));
       break;
     }
     default: {

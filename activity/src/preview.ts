@@ -6,6 +6,7 @@ import "./style.css";
 import { ApiError } from "./api";
 import type { GameView, Mark } from "./game";
 import { startPlay } from "./play";
+import { statsButton } from "./header";
 
 // ?answer=a|sz|t|a|l picks the answer; the default is torna.
 const answer = (new URLSearchParams(window.location.search).get("answer") ?? "t|o|r|n|a").split("|");
@@ -32,7 +33,7 @@ if (app !== null) {
   const body = document.createElement("section");
   body.className = "screen";
   app.replaceChildren(header, body);
-  startPlay(body, game, {
+  const controls = startPlay(body, game, {
     submit: async (_number, letters) => {
       if (letters.join("") === "xxxxx") throw new ApiError(422, "NOT_IN_WORD_LIST", "Nincs ilyen szó a szólistában.");
       const marks = score(letters);
@@ -43,5 +44,7 @@ if (app !== null) {
       return game;
     },
     reload: async () => game,
+    stats: async () => ({ played: 12, wins: 10, winRate: 83, currentStreak: 4, longestStreak: 6 }),
   });
+  header.append(statsButton(controls.showResults));
 }

@@ -1,65 +1,74 @@
 import { describe, expect, it } from "vitest";
-import { backspace, collapseLast, letterFromKey, type Row, typeLetter } from "./input";
+import { backspace, collapseLast, letterCount, letterFromKey, lettersOf, type Row, type Tile, typeLetter } from "./input";
 
-function typeAll(keys: string): Row | null {
+type Key = string | "UP" | "BACK";
+
+/** Plays keys into an empty row: letters, "UP" for the Up arrow, "BACK" for backspace. */
+function play(...keys: Key[]): Row | null {
   let row: Row | null = [];
   for (const key of keys) {
     if (row === null) return null;
-    row = typeLetter(row, key, 5);
+    if (key === "UP") row = collapseLast(row);
+    else if (key === "BACK") row = backspace(row);
+    else row = typeLetter(row, key, 5);
   }
   return row;
 }
 
-describe("typeLetter", () => {
+function show(row: Row | null): string[] | null {
+  return row === null ? null : row.map((tile: Tile) => (tile.double ? tile.letter[0] + tile.letter : tile.letter));
+}
+
+const typed = (word: string): Key[] => [...word];
+
+describe("typing", () => {
   it("keeps keys as separate tiles while there is room", () => {
-    expect(typeAll("sz")).toEqual(["s", "z"]);
+    expect(show(play(...typed("sz")))).toEqual(["s", "z"]);
   });
 
-  it("merges the leftmost pair when the sixth key would overflow", () => {
-    expect(typeAll("szárny")).toEqual(["sz", "á", "r", "n", "y"]);
+  it("merges the leftmost pair when a key would overflow", () => {
+    expect(show(play(...typed("szárny")))).toEqual(["sz", "á", "r", "n", "y"]);
   });
 
-  it("types doubled digraphs as two letters", () => {
-    expect(typeAll("asszony")).toEqual(["a", "sz", "sz", "o", "ny"]);
-    expect(typeAll("hosszú")).toEqual(["h", "o", "sz", "sz", "ú"]);
-    expect(typeAll("eddzük")).toEqual(["e", "dz", "dz", "ü", "k"]);
+  it("does not double on overflow: a s s z o n y is a, s, sz, o, ny", () => {
+    expect(show(play(...typed("asszony")))).toEqual(["a", "s", "sz", "o", "ny"]);
   });
 
-  it("merges the last tile with the new key when nothing else can merge", () => {
-    expect(typeAll("torony")).toEqual(["t", "o", "r", "o", "ny"]);
+  it("merges the last tile with the key when nothing else can merge", () => {
+    expect(show(play(...typed("torony")))).toEqual(["t", "o", "r", "o", "ny"]);
   });
 
   it("refuses a key when nothing can merge", () => {
-    expect(typeAll("tornak")).toBeNull();
-  });
-
-  it("adds a digraph key as one tile", () => {
-    expect(typeLetter(["a"], "sz", 5)).toEqual(["a", "sz"]);
+    expect(play(...typed("tornak"))).toBeNull();
   });
 });
 
-describe("collapseLast", () => {
-  it("merges the last two tiles into one letter", () => {
-    expect(collapseLast(["a", "s", "z"])).toEqual(["a", "sz"]);
+describe("Up", () => {
+  it("looks only at the last two tiles: s s z gives s, sz", () => {
+    expect(show(play("s", "s", "z", "UP"))).toEqual(["s", "sz"]);
   });
 
   it("builds dzs in two presses", () => {
-    expect(collapseLast(["d", "z", "s"])).toEqual(["d", "zs"]);
-    expect(collapseLast(["d", "zs"])).toEqual(["dzs"]);
+    expect(show(play("d", "z", "s", "UP"))).toEqual(["d", "zs"]);
+    expect(show(play("d", "z", "s", "UP", "UP"))).toEqual(["dzs"]);
   });
 
-  it("doubles a preceding first letter", () => {
-    expect(collapseLast(["a", "s", "s", "z"])).toEqual(["a", "sz", "sz"]);
-    expect(collapseLast(["m", "e", "g", "g", "y"])).toEqual(["m", "e", "gy", "gy"]);
+  it("doubles two equal multi-letter tiles only on an explicit press", () => {
+    const row = play("a", "s", "z", "UP", "s", "z", "UP");
+    expect(show(row)).toEqual(["a", "sz", "sz"]);
+    const doubled = row === null ? null : collapseLast(row);
+    expect(show(doubled)).toEqual(["a", "ssz"]);
+    expect(doubled === null ? null : lettersOf(doubled)).toEqual(["a", "sz", "sz"]);
+    expect(doubled === null ? null : letterCount(doubled)).toBe(3);
   });
 
   it("leaves a row alone when the last two tiles are not one letter", () => {
-    expect(collapseLast(["t", "o"])).toEqual(["t", "o"]);
-    expect(collapseLast(["t"])).toEqual(["t"]);
+    expect(show(play("t", "o", "UP"))).toEqual(["t", "o"]);
+    expect(show(play("t", "UP"))).toEqual(["t"]);
   });
 });
 
-describe("keys", () => {
+describe("other keys", () => {
   it("reads Hungarian letters from physical keys", () => {
     expect(letterFromKey("Ő")).toBe("ő");
     expect(letterFromKey("õ")).toBe("ő");
@@ -67,7 +76,23 @@ describe("keys", () => {
     expect(letterFromKey("ä")).toBeNull();
   });
 
-  it("backspace removes the last tile, digraph included", () => {
-    expect(backspace(["a", "sz"])).toEqual(["a"]);
+  it("backspace removes the last tile, and one letter of a doubled tile", () => {
+    expect(show(play("a", "s", "z", "UP", "BACK"))).toEqual(["a"]);
+    expect(show(play("s", "z", "UP", "s", "z", "UP", "UP", "BACK"))).toEqual(["sz"]);
+  });
+
+  it("a doubled tile counts as two letters toward the row", () => {
+    const row = play("s", "z", "UP", "s", "z", "UP", "UP", "o", "n", "y", "UP");
+    expect(show(row)).toEqual(["ssz", "o", "ny"]);
+    expect(row === null ? null : typeLetter(row, "a", 5)).not.toBeNull();
+    expect(row === null ? null : letterCount(row)).toBe(4);
+  });
+
+  it("a digraph key adds one tile", () => {
+    expect(show(typeLetter([single("a")], "sz", 5))).toEqual(["a", "sz"]);
   });
 });
+
+function single(letter: string): Tile {
+  return { letter, double: false };
+}

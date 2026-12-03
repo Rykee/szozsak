@@ -1,12 +1,20 @@
 import { ApiError } from "./api";
 import { renderBoard } from "./board";
-import type { GameView } from "./game";
-import { backspace, collapseLast, letterFromKey, type Row, typeLetter } from "./input";
+import { launchFireworks } from "./fireworks";
+import type { GameView, Stats } from "./game";
+import { backspace, collapseLast, letterCount, letterFromKey, lettersOf, type Row, typeLetter } from "./input";
 import { type KeyAction, keyMarks, renderKeyboard } from "./keyboard";
+import { openResults } from "./results";
 
 export type PlayServices = {
-  submit: (puzzleNumber: number, letters: Row) => Promise<GameView>;
+  submit: (puzzleNumber: number, letters: readonly string[]) => Promise<GameView>;
   reload: () => Promise<GameView>;
+  stats: () => Promise<Stats>;
+};
+
+export type PlayControls = {
+  /** Opens the results window with fresh stats. */
+  showResults: () => void;
 };
 
 const REVEAL_STEP_MS = 300;
@@ -29,7 +37,7 @@ function statusText(game: GameView): string {
 }
 
 /** Runs the interactive game in root until the page closes. */
-export function startPlay(root: HTMLElement, initial: GameView, services: PlayServices): void {
+export function startPlay(root: HTMLElement, initial: GameView, services: PlayServices): PlayControls {
   let game = initial;
   let row: Row = [];
   let busy = false;
@@ -85,7 +93,16 @@ export function startPlay(root: HTMLElement, initial: GameView, services: PlaySe
       revealRow = null;
       coloredAttempts = game.attempts.length;
       draw();
+      if (game.status === "WON") launchFireworks();
+      if (game.status !== "IN_PROGRESS") window.setTimeout(showResults, game.status === "WON" ? 1400 : 600);
     }, REVEAL_STEP_MS * (game.wordLength - 1) + REVEAL_TILE_MS);
+  }
+
+  function showResults(): void {
+    services.stats().then(
+      (stats) => openResults(game, stats),
+      () => say("Nem sikerült betölteni a statisztikát."),
+    );
   }
 
   async function reload(message: string): Promise<void> {
@@ -94,13 +111,13 @@ export function startPlay(root: HTMLElement, initial: GameView, services: PlaySe
   }
 
   async function submit(): Promise<void> {
-    if (row.length < game.wordLength) {
+    if (letterCount(row) < game.wordLength) {
       refuse("Túl rövid.");
       return;
     }
     busy = true;
     try {
-      const next = await services.submit(game.puzzleNumber, row);
+      const next = await services.submit(game.puzzleNumber, lettersOf(row));
       show(next, next.attempts.length - 1);
     } catch (error) {
       if (!(error instanceof ApiError)) {
@@ -164,4 +181,6 @@ export function startPlay(root: HTMLElement, initial: GameView, services: PlaySe
   });
 
   draw();
+  if (game.status !== "IN_PROGRESS") showResults();
+  return { showResults };
 }

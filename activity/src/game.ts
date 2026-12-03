@@ -78,3 +78,17 @@ export function parseGameView(value: unknown): GameView {
     answer: parseAnswer(field(value, "answer")),
   };
 }
+
+/** The player's record from GET /api/stats. */
+export type Stats = { played: number; wins: number; winRate: number; currentStreak: number; longestStreak: number };
+
+export function parseStats(value: unknown): Stats {
+  if (!isRecord(value)) throw new InvalidResponse("stats is not an object");
+  return {
+    played: int(field(value, "played"), "played"),
+    wins: int(field(value, "wins"), "wins"),
+    winRate: int(field(value, "winRate"), "winRate"),
+    currentStreak: int(field(value, "currentStreak"), "currentStreak"),
+    longestStreak: int(field(value, "longestStreak"), "longestStreak"),
+  };
+}
