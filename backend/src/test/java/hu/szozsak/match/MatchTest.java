@@ -7,6 +7,7 @@ import hu.szozsak.domain.DiscordUserId;
 import hu.szozsak.domain.Game;
 import hu.szozsak.domain.Word;
 import hu.szozsak.match.Match.Entry;
+import hu.szozsak.match.Match.Spectator;
 import hu.szozsak.match.Match.Standing;
 import java.time.Duration;
 import java.time.Instant;
@@ -24,6 +25,7 @@ class MatchTest {
 	private static final DiscordUserId ANNA = new DiscordUserId(1);
 	private static final DiscordUserId BELA = new DiscordUserId(2);
 	private static final DiscordUserId CILI = new DiscordUserId(3);
+	private static final DiscordUserId DANI = new DiscordUserId(4);
 
 	/** A player who guessed each word at START plus the matching number of seconds. */
 	private static Entry player(DiscordUserId id, String name, Object... guessesAndSeconds) {
@@ -37,7 +39,7 @@ class MatchTest {
 	}
 
 	private static Match started(Entry... entries) {
-		return new Match(new MatchCode("K7M2Q"), ANSWER, ANNA, START, LIMIT, List.of(entries));
+		return new Match(new MatchCode("K7M2Q"), ANSWER, ANNA, START, LIMIT, List.of(entries), List.of());
 	}
 
 	private static List<Integer> places(Match match) {
@@ -51,7 +53,7 @@ class MatchTest {
 	@Test
 	void aMatchThatHasNotStartedIsInTheLobby() {
 		var match = new Match(new MatchCode("K7M2Q"), ANSWER, ANNA, null, LIMIT,
-				List.of(player(ANNA, "Anna"), player(BELA, "Béla")));
+				List.of(player(ANNA, "Anna"), player(BELA, "Béla")), List.of());
 		assertThat(match.status(START.plusSeconds(3600))).isEqualTo(MatchStatus.LOBBY);
 		assertThat(match.remaining(START)).isEmpty();
 	}
@@ -129,14 +131,98 @@ class MatchTest {
 	@Test
 	void anAttemptNeedsAStartedMatch() {
 		assertThatThrownBy(() -> new Match(new MatchCode("K7M2Q"), ANSWER, ANNA, null, LIMIT,
-				List.of(new Entry(ANNA, "Anna", Game.replay(ANSWER, List.of(MISS)), List.of(START)))))
+				List.of(new Entry(ANNA, "Anna", Game.replay(ANSWER, List.of(MISS)), List.of(START))), List.of()))
 				.isInstanceOf(IllegalArgumentException.class);
 	}
 
 	@Test
 	void theHostPlaysInTheMatch() {
 		assertThatThrownBy(() -> new Match(new MatchCode("K7M2Q"), ANSWER, CILI, null, LIMIT,
-				List.of(player(ANNA, "Anna")))).isInstanceOf(IllegalArgumentException.class);
+				List.of(player(ANNA, "Anna")), List.of())).isInstanceOf(IllegalArgumentException.class);
+	}
+
+	private static Match watched(Entry... entries) {
+		return new Match(new MatchCode("K7M2Q"), ANSWER, ANNA, START, LIMIT, List.of(entries),
+				List.of(new Spectator(DANI, "Dani")));
+	}
+
+	@Test
+	void everyoneIsAPlayerASpectatorOrNeither() {
+		var match = watched(player(ANNA, "Anna"), player(BELA, "Béla"));
+		assertThat(match.roleOf(ANNA)).contains(MatchRole.PLAYER);
+		assertThat(match.roleOf(BELA)).contains(MatchRole.PLAYER);
+		assertThat(match.roleOf(DANI)).contains(MatchRole.SPECTATOR);
+		assertThat(match.roleOf(CILI)).isEmpty();
+	}
+
+	@Test
+	void aPlayerStillPlayingSeesOnlyColors() {
+		var match = started(player(ANNA, "Anna", MISS, 5), player(BELA, "Béla", ANSWER, 9));
+		assertThat(match.status(START.plusSeconds(30))).isEqualTo(MatchStatus.PLAYING);
+		assertThat(match.seesAll(ANNA, START.plusSeconds(30))).isFalse();
+	}
+
+	@Test
+	void aPlayerWhoWonOrLostSeesAllWhileOthersStillPlay() {
+		var won = player(BELA, "Béla", ANSWER, 9);
+		var lost = player(CILI, "Cili", MISS, 1, MISS, 2, MISS, 3, MISS, 4, MISS, 5, MISS, 6);
+		var match = started(player(ANNA, "Anna", MISS, 5), won, lost);
+		Instant now = START.plusSeconds(30);
+		assertThat(match.status(now)).isEqualTo(MatchStatus.PLAYING);
+		assertThat(match.seesAll(BELA, now)).isTrue();
+		assertThat(match.seesAll(CILI, now)).isTrue();
+		assertThat(match.seesAll(ANNA, now)).isFalse();
+	}
+
+	@Test
+	void aSpectatorAlwaysSeesAll() {
+		var match = watched(player(ANNA, "Anna"), player(BELA, "Béla"));
+		assertThat(match.seesAll(DANI, START)).isTrue();
+	}
+
+	@Test
+	void everyMemberSeesAllOnceTheMatchIsFinished() {
+		var match = watched(player(ANNA, "Anna", MISS, 5), player(BELA, "Béla"));
+		Instant over = START.plus(LIMIT);
+		assertThat(match.status(over)).isEqualTo(MatchStatus.FINISHED);
+		assertThat(match.seesAll(ANNA, over)).isTrue();
+		assertThat(match.seesAll(BELA, over)).isTrue();
+		assertThat(match.seesAll(DANI, over)).isTrue();
+	}
+
+	@Test
+	void aStrangerNeverSeesAll() {
+		var match = watched(player(ANNA, "Anna", ANSWER, 5));
+		assertThat(match.status(START.plus(LIMIT))).isEqualTo(MatchStatus.FINISHED);
+		assertThat(match.seesAll(CILI, START.plus(LIMIT))).isFalse();
+	}
+
+	@Test
+	void nobodyIsSeeingAllInTheLobby() {
+		var match = new Match(new MatchCode("K7M2Q"), ANSWER, ANNA, null, LIMIT,
+				List.of(player(ANNA, "Anna"), player(BELA, "Béla")), List.of());
+		assertThat(match.seesAll(ANNA, START)).isFalse();
+		assertThat(match.seesAll(BELA, START)).isFalse();
+	}
+
+	@Test
+	void spectatorsAreNotRanked() {
+		var match = watched(player(ANNA, "Anna", ANSWER, 5), player(BELA, "Béla"));
+		assertThat(names(match)).containsExactly("Anna", "Béla");
+	}
+
+	@Test
+	void spectatorsOnlyWatchAStartedMatch() {
+		assertThatThrownBy(() -> new Match(new MatchCode("K7M2Q"), ANSWER, ANNA, null, LIMIT,
+				List.of(player(ANNA, "Anna")), List.of(new Spectator(DANI, "Dani"))))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	void nobodyBothPlaysAndWatches() {
+		assertThatThrownBy(() -> new Match(new MatchCode("K7M2Q"), ANSWER, ANNA, START, LIMIT,
+				List.of(player(ANNA, "Anna"), player(BELA, "Béla")), List.of(new Spectator(BELA, "Béla"))))
+				.isInstanceOf(IllegalArgumentException.class);
 	}
 
 	@Test

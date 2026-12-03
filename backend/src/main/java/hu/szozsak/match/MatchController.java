@@ -26,21 +26,30 @@ class MatchController {
 	record AttemptRequest(@NotNull List<String> letters) {
 	}
 
-	/** The caller's own board: the daily game's fields without the puzzle number. The answer shows once the match is finished. */
+	/** The caller's own board: the daily game's fields without the puzzle number. The answer shows once the caller sees all. */
 	record BoardView(int wordLength, int maxAttempts, GameStatus status, int attemptsLeft, List<AttemptView> attempts,
 			AnswerView answer) {
 	}
 
 	/**
-	 * One player. Others' letters stay null until the match is finished, the place is set only then,
-	 * and the place is null for a player who did not solve it.
+	 * One player. Letters are null for others until the viewer sees all, the place is set only once the
+	 * match is finished, and the place is null for a player who did not solve it.
 	 */
 	record PlayerView(String name, boolean you, boolean host, GameStatus status, List<List<Mark>> marks,
 			List<List<String>> letters, int attempts, Long solvedInMs, Integer place) {
 	}
 
-	record MatchView(String code, MatchStatus status, boolean youAreHost, int maxPlayers, long timeLimitSeconds,
-			Long remainingMs, BoardView you, List<PlayerView> players) {
+	/** A spectator. {@code you} is true for the caller's own entry. */
+	record SpectatorView(String name, boolean you) {
+	}
+
+	/**
+	 * The match as one member sees it. {@code you} is null in the lobby and for a spectator, who has no
+	 * board. {@code answer} is set when the viewer sees all.
+	 */
+	record MatchView(String code, MatchStatus status, MatchRole role, boolean youAreHost, int maxPlayers,
+			long timeLimitSeconds, Long remainingMs, BoardView you, List<PlayerView> players,
+			List<SpectatorView> spectators, AnswerView answer) {
 	}
 
 	private final MatchService matches;
@@ -79,6 +88,9 @@ class MatchController {
 		Match match = snapshot.match();
 		MatchStatus status = snapshot.status();
 		boolean finished = status == MatchStatus.FINISHED;
+		MatchRole role = match.roleOf(caller.id()).orElseThrow();
+		boolean seesAll = match.seesAll(caller.id(), snapshot.now());
+		AnswerView answer = seesAll ? AnswerView.of(match.answer()) : null;
 		List<Standing> standings = finished
 				? match.ranking()
 				: match.entries().stream().map(entry -> new Standing(entry, null)).toList();
@@ -91,32 +103,38 @@ class MatchController {
 					entry.id().equals(match.host()),
 					entry.game().status(),
 					entry.game().attempts().stream().map(attempt -> attempt.feedback().marks()).toList(),
-					you || finished ? entry.game().attempts().stream().map(attempt -> attempt.guess().letterTexts()).toList() : null,
+					you || seesAll ? entry.game().attempts().stream().map(attempt -> attempt.guess().letterTexts()).toList() : null,
 					entry.game().attempts().size(),
 					match.solvedIn(entry).map(Duration::toMillis).orElse(null),
 					standing.place());
 		}).toList();
-		BoardView board = status == MatchStatus.LOBBY
+		BoardView board = status == MatchStatus.LOBBY || role == MatchRole.SPECTATOR
 				? null
-				: board(match.entry(caller.id()).orElseThrow().game(), finished);
+				: board(match.entry(caller.id()).orElseThrow().game(), answer);
+		List<SpectatorView> spectators = match.spectators().stream()
+				.map(spectator -> new SpectatorView(spectator.displayName(), spectator.id().equals(caller.id())))
+				.toList();
 		return new MatchView(
 				match.code().value(),
 				status,
+				role,
 				match.host().equals(caller.id()),
 				matches.maxPlayers(),
 				match.timeLimit().toSeconds(),
 				match.remaining(snapshot.now()).map(Duration::toMillis).orElse(null),
 				board,
-				players);
+				players,
+				spectators,
+				answer);
 	}
 
-	private static BoardView board(Game game, boolean revealAnswer) {
+	private static BoardView board(Game game, AnswerView answer) {
 		return new BoardView(
 				Word.LENGTH,
 				Game.MAX_ATTEMPTS,
 				game.status(),
 				game.attemptsLeft(),
 				game.attempts().stream().map(AttemptView::of).toList(),
-				revealAnswer ? AnswerView.of(game.answer()) : null);
+				answer);
 	}
 }

@@ -10,14 +10,20 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 /**
  * One multiplayer match: everyone plays the same answer. {@code startedAt} is null while the match
- * is in the lobby. Entries are in join order. The status and the ranking are derived from the entries,
- * the start and the clock, never stored.
+ * is in the lobby. Entries are the players and spectators the people who joined after the start to
+ * watch, both in join order. The status and the ranking are derived from the entries, the start and
+ * the clock, never stored.
  */
 public record Match(MatchCode code, Word answer, DiscordUserId host, Instant startedAt, Duration timeLimit,
-		List<Entry> entries) {
+		List<Entry> entries, List<Spectator> spectators) {
+
+	/** Someone who joined after the start to watch. Spectators do not play and are not ranked. */
+	public record Spectator(DiscordUserId id, String displayName) {
+	}
 
 	/** One player's board, with the time of each attempt. */
 	public record Entry(DiscordUserId id, String displayName, Game game, List<Instant> attemptTimes) {
@@ -40,6 +46,7 @@ public record Match(MatchCode code, Word answer, DiscordUserId host, Instant sta
 
 	public Match {
 		entries = List.copyOf(entries);
+		spectators = List.copyOf(spectators);
 		if (timeLimit.isNegative() || timeLimit.isZero()) {
 			throw new IllegalArgumentException("The time limit must be positive.");
 		}
@@ -48,6 +55,13 @@ public record Match(MatchCode code, Word answer, DiscordUserId host, Instant sta
 		}
 		if (entries.stream().map(Entry::id).distinct().count() != entries.size()) {
 			throw new IllegalArgumentException("A player joins once.");
+		}
+		if (startedAt == null && !spectators.isEmpty()) {
+			throw new IllegalArgumentException("Nobody watches before the start.");
+		}
+		var members = Stream.concat(entries.stream().map(Entry::id), spectators.stream().map(Spectator::id));
+		if (members.distinct().count() != entries.size() + spectators.size()) {
+			throw new IllegalArgumentException("Everyone belongs to the match once.");
 		}
 		for (Entry entry : entries) {
 			if (!entry.game().answer().equals(answer)) {
@@ -79,6 +93,31 @@ public record Match(MatchCode code, Word answer, DiscordUserId host, Instant sta
 
 	public Optional<Entry> entry(DiscordUserId player) {
 		return entries.stream().filter(entry -> entry.id().equals(player)).findFirst();
+	}
+
+	public Optional<MatchRole> roleOf(DiscordUserId member) {
+		if (entry(member).isPresent()) {
+			return Optional.of(MatchRole.PLAYER);
+		}
+		return spectators.stream().anyMatch(spectator -> spectator.id().equals(member))
+				? Optional.of(MatchRole.SPECTATOR)
+				: Optional.empty();
+	}
+
+	/**
+	 * Whether the member sees everyone's real boards and the answer. This is the one rule behind every
+	 * letter and the answer a view shows. A player still playing sees colors only. A player whose game
+	 * is over, a spectator, and every member once the match is finished see all. A stranger sees nothing.
+	 */
+	public boolean seesAll(DiscordUserId member, Instant now) {
+		Optional<MatchRole> role = roleOf(member);
+		if (role.isEmpty()) {
+			return false;
+		}
+		if (role.get() == MatchRole.SPECTATOR || status(now) == MatchStatus.FINISHED) {
+			return true;
+		}
+		return entry(member).orElseThrow().game().status() != GameStatus.IN_PROGRESS;
 	}
 
 	/** How long after the start the player's winning attempt came, empty for a player who has not solved it. */
