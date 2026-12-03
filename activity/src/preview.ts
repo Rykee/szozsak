@@ -17,6 +17,7 @@ import "./style.css";
 import { createApp } from "./app";
 import type { DiscordContext } from "./discord";
 import { createFakeBackend } from "./fake-backend";
+import { installZoom } from "./zoom";
 
 const params = new URLSearchParams(window.location.search);
 const letters = (name: string, fallback: string): string[] => (params.get(name) ?? fallback).split("|");
@@ -34,6 +35,7 @@ const discord: DiscordContext = {
   invite: instanceId === null ? null : async () => window.alert("Itt nyílna meg a Discord meghívó ablaka."),
 };
 
+installZoom(document.documentElement);
 const app = document.querySelector<HTMLElement>("#app");
 if (app !== null) {
   const render = createApp(app, backend, discord);

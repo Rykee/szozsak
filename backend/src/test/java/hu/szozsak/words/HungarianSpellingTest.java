@@ -19,6 +19,14 @@ class HungarianSpellingTest {
 		}
 	}
 
+	/** The frontend's easter eggs answer to these guesses, so they must be playable. */
+	@Test
+	void acceptsTheEasterEggWords() {
+		for (String word : List.of("m|a|gy|a|r", "g|u|ly|á|s", "h|a|v|a|s")) {
+			assertThat(SPELLING.isWord(Word.parse(word))).as(word).isTrue();
+		}
+	}
+
 	@Test
 	void rejectsNonWordsAndLowercaseNames() {
 		List<String> words = List.of("xyzab", "aaaaa", "kaptq", "szaszon", "asdfg", "qwert", "bdfgh", "péter", "tamás");

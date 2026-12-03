@@ -14,8 +14,17 @@
 
 * { box-sizing: border-box; }
 
+/*
+ * Everything is sized in rem, so the root font size scales the whole game: from 16px on a window about
+ * 768px tall up to 40px on a very large screen, keeping the proportions the layout was made for. The width
+ * term keeps a tall, narrow window from outgrowing its sides. --zoom is the player's own zoom (zoom.ts).
+ */
+html { font-size: calc(clamp(16px, min(100dvh / 48, 100vw / 50), 40px) * var(--zoom, 1)); }
+
 body {
   margin: 0;
+  /* The decoration beside a board may reach past the window's edge. */
+  overflow-x: clip;
   min-height: 100vh;
   background: radial-gradient(circle at 50% 0%, #1e2622, #121715 70%) fixed, var(--bg);
   color: var(--text);
@@ -51,11 +60,15 @@ h1 {
 .screen--error { color: #ff8a80; }
 .links a { color: var(--muted); }
 
+/* The board, and the easter egg decoration laid over the same box. */
+.board, .egg-decor {
+  /* Shrinks with the height on short screens, so the keyboard stays in view. */
+  width: min(100%, 21rem, calc((100dvh - var(--chrome-height) - var(--extra-chrome, 0rem)) * 0.83));
+}
+
 .board {
   display: grid;
   gap: 0.35rem;
-  /* Shrinks with the height on short screens, so the keyboard stays in view. */
-  width: min(100%, 21rem, calc((100dvh - var(--chrome-height) - var(--extra-chrome, 0rem)) * 0.83));
   margin: 0 auto;
   /* Letter sizes below are in cqi, a share of the board's width, so they scale with the tiles. */
   container-type: inline-size;
@@ -125,6 +138,8 @@ h1 {
 }
 
 .toast--visible { opacity: 1; }
+/* Above the garland an easter egg hangs across this slot. */
+.toast { position: relative; z-index: 1; text-shadow: 0 1px 3px #000, 0 0 8px #000; }
 
 .tile--reveal {
   animation: flip var(--flip-ms, 500ms) ease-in-out backwards;
@@ -525,3 +540,84 @@ h1 {
 .home-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
 .home-links .home-link { padding-inline: 0.5rem; white-space: nowrap; }
 .mini-cell--typed { border-color: var(--text); }
+
+/*
+ * Easter eggs (eggs.ts, egg-art.ts). The decoration covers the board's box; its garland hangs in the
+ * message slot above, and its side pictures sit beside the board where the window leaves room for them.
+ */
+.board-stage { position: relative; }
+.egg-decor { position: absolute; top: 0; bottom: 0; left: 50%; transform: translateX(-50%); pointer-events: none; }
+.egg-art svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.egg-art--top { position: absolute; right: -0.5rem; bottom: calc(100% - 0.4rem); left: -0.5rem; height: 2.8rem; }
+.egg-side {
+  position: absolute;
+  top: -1.5rem;
+  bottom: 0;
+  /* 100% is the board's width here: half of what the window leaves beside the board, less a gap. */
+  width: clamp(0rem, calc((100vw - 100%) / 2 - 2.5rem), 12rem);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  container-type: inline-size;
+}
+.egg-side--left { right: calc(100% + 1.2rem); }
+.egg-side--right { left: calc(100% + 1.2rem); }
+.egg-side > .egg-art { flex: 2 1 0; min-height: 0; width: 100%; }
+.egg-side > .egg-art--garland { flex-grow: 5; }
+.egg-side > .egg-art--snowman { flex-grow: 1; margin-top: auto; max-height: 14rem; }
+.egg-side--right .egg-art--garland, .egg-side--right .egg-art--kolbasz { transform: scaleX(-1); }
+/* Too narrow to see what it is: leave the side empty. */
+@container (max-width: 3.5rem) { .egg-art { display: none; } }
+/* In a match the other players' boards are on the left. */
+.match-board .egg-side--left { display: none; }
+
+body[data-egg="magyar"] {
+  background:
+    radial-gradient(circle at 10% 35%, rgb(206 41 57 / 0.16), transparent 38%) fixed,
+    radial-gradient(circle at 90% 35%, rgb(71 112 80 / 0.24), transparent 38%) fixed,
+    radial-gradient(circle at 50% 0%, #1e2622, #121715 70%) fixed,
+    var(--bg);
+}
+body[data-egg="magyar"] header { border-bottom: 3px solid; border-image: linear-gradient(90deg, #ce2939 0 33.3%, #fff 33.3% 66.6%, #477050 66.6%) 1; }
+
+body[data-egg="gulyas"] {
+  background: radial-gradient(circle at 50% 100%, rgb(255 120 30 / 0.18), transparent 55%) fixed, radial-gradient(circle at 50% 0%, #1e2622, #121715 70%) fixed, var(--bg);
+}
+.egg-steam { animation: egg-steam 3s ease-in-out infinite; animation-delay: calc(var(--i) * -1s); }
+.egg-flame { transform-box: fill-box; transform-origin: 50% 100%; animation: egg-flame 0.9s ease-in-out infinite alternate; }
+.egg-flame--inner { animation-duration: 0.6s; }
+@keyframes egg-steam {
+  0% { opacity: 0; transform: translateY(6px); }
+  40% { opacity: 0.7; }
+  100% { opacity: 0; transform: translateY(-14px); }
+}
+@keyframes egg-flame {
+  from { transform: scale(1, 0.92) skewX(-3deg); }
+  to { transform: scale(0.95, 1.08) skewX(3deg); }
+}
+
+body[data-egg="havas"] {
+  background: radial-gradient(circle at 50% 0%, #22303a, #121715 70%) fixed, var(--bg);
+}
+body[data-egg="havas"] .tile { box-shadow: inset 0 0.22rem 0 rgb(240 248 255 / 0.55); }
+.snowfall { position: fixed; inset: 0; z-index: 5; overflow: hidden; pointer-events: none; }
+.flake {
+  position: absolute;
+  top: -2rem;
+  left: var(--x);
+  color: #eef6ff;
+  font-size: var(--size);
+  opacity: 0.75;
+  animation: egg-fall var(--fall) linear var(--delay) infinite;
+}
+@keyframes egg-fall {
+  from { transform: translate(0, 0) rotate(0deg); }
+  50% { transform: translate(1.5rem, 55vh) rotate(180deg); }
+  to { transform: translate(-0.5rem, 110vh) rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .egg-steam, .egg-flame, .flake { animation: none; }
+  .snowfall { display: none; }
+}
