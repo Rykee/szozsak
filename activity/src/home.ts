@@ -2,7 +2,7 @@ import { ApiError } from "./api";
 import { button, el } from "./dom";
 import type { OpenMatch } from "./match";
 import { CODE_LENGTH, isCompleteCode, normalizeCode, openMatchLabel } from "./match-logic";
-import { sleep } from "./sleep";
+import { sleep } from "./signal";
 
 /** Each action navigates away on success and throws on failure. */
 export type HomeActions = {
@@ -108,7 +108,7 @@ export function renderHome(root: HTMLElement, actions: HomeActions, signal: Abor
     }
   }
 
-  home.append(daily, create, open, el("p", "home-divider", "vagy csatlakozz egy játékhoz"), form, error, past);
+  home.append(daily, create, open, el("p", "home-divider", "vagy csatlakozz egy játékhoz"), form, past, error);
   root.replaceChildren(home);
   if (actions.openMatches !== null) void keepListed(actions.openMatches);
 }
