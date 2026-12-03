@@ -19,10 +19,16 @@ export type MatchServices = {
   start: () => Promise<MatchView>;
   submit: (letters: readonly string[]) => Promise<MatchView>;
   react: (emoji: string) => Promise<MatchView>;
+  /** Starts the follow-up of this finished match, or joins the one somebody started. Returns the follow-up. */
+  rematch: () => Promise<MatchView>;
+  /** Joins another match by code. */
+  join: (code: string) => Promise<MatchView>;
 };
 
 export type MatchHooks = {
   onHome: () => void;
+  /** Moves on to another match, such as the follow-up. */
+  onEnter: (view: MatchView) => void;
   /** Opens Discord's invite dialog, or null where there is none. */
   invite: (() => Promise<void>) | null;
 };
@@ -62,6 +68,8 @@ export function startMatch(root: HTMLElement, clock: HTMLElement, initial: Match
   let focus: Focus = OVERVIEW;
   let lobbyError = "";
   let starting = false;
+  let rematchBusy = false;
+  let rematchError = "";
   // True from the guess that ends your game until its row has flipped, so the results never cut the reveal short.
   let finishing = false;
   let deferred: MatchView | null = null;
@@ -200,8 +208,31 @@ export function startMatch(root: HTMLElement, clock: HTMLElement, initial: Match
     );
   }
 
+  /** Runs a request that ends in another match, and moves there. */
+  function enter(request: () => Promise<MatchView>): void {
+    rematchBusy = true;
+    rematchError = "";
+    redraw();
+    request().then(
+      (next) => {
+        if (!signal.aborted) hooks.onEnter(next);
+      },
+      (error: unknown) => {
+        rematchBusy = false;
+        rematchError = error instanceof ApiError ? error.message : "Nem sikerült. Próbáld újra.";
+        if (!signal.aborted) redraw();
+      },
+    );
+  }
+
   function drawResults(next: FinishedView): void {
-    stage.replaceChildren(renderResults(next, focus, { focus: setFocus, leave: { label: "Vissza a főoldalra", onClick: hooks.onHome } }));
+    stage.replaceChildren(
+      renderResults(next, focus, {
+        focus: setFocus,
+        leave: { label: "Vissza a főoldalra", onClick: hooks.onHome },
+        rematch: { busy: rematchBusy, error: rematchError, create: () => enter(services.rematch), join: (code) => enter(() => services.join(code)) },
+      }),
+    );
   }
 
   /** Builds the screen for the view's status from scratch. */
