@@ -247,6 +247,99 @@ class MatchApiTest {
 	}
 
 	@Test
+	void historyDescribesAFinishedMatchFromEachPlayersSide() {
+		String code = startedMatch(1, 2);
+		CLOCK.advance(Duration.ofSeconds(10));
+		attempt(1, code, "k", "a", "p", "t", "a");
+		attempt(1, code, "t", "o", "r", "n", "a");
+		attempt(2, code, "k", "a", "p", "t", "a");
+		assertThat(history(1, "")).hasStatusOk().bodyJson().isStrictlyEqualTo("""
+				{"items": [], "more": false}
+				""");
+		CLOCK.advance(Duration.ofMinutes(10));
+		assertThat(history(1, "")).hasStatusOk().bodyJson().isStrictlyEqualTo("""
+				{"items": [{"code": "%s", "playedAt": "2026-12-03T10:00:02Z",
+				            "answer": {"word": "torna", "letters": ["t", "o", "r", "n", "a"]},
+				            "place": 1, "attempts": 2, "solved": true, "players": 2}],
+				 "more": false}
+				""".formatted(code));
+		assertThat(history(2, "")).hasStatusOk().bodyJson().isStrictlyEqualTo("""
+				{"items": [{"code": "%s", "playedAt": "2026-12-03T10:00:02Z",
+				            "answer": {"word": "torna", "letters": ["t", "o", "r", "n", "a"]},
+				            "place": null, "attempts": 1, "solved": false, "players": 2}],
+				 "more": false}
+				""".formatted(code));
+	}
+
+	@Test
+	void historyLeavesOutUnfinishedMatchesAndMatchesYouOnlyWatched() {
+		String lobby = code(post(1, "/api/matches"));
+		String playing = startedMatch(1, 2);
+		String watched = finishedMatch(2, 3);
+		post(1, "/api/matches/" + watched + "/players");
+		String finished = finishedMatch(1);
+		assertThat(read(history(1, ""), "$.items[*].code")).isEqualTo(List.of(finished));
+		assertThat(read(history(2, ""), "$.items[*].code")).isEqualTo(List.of(watched));
+		assertThat(lobby).isNotEqualTo(playing);
+		CLOCK.advance(Duration.ofMinutes(10));
+		assertThat(read(history(1, ""), "$.items[*].code")).isEqualTo(List.of(finished, playing));
+	}
+
+	@Test
+	void historyOnlyHoldsTheCallersMatches() {
+		finishedMatch(1, 2);
+		assertThat(history(3, "")).hasStatusOk().bodyJson().isStrictlyEqualTo("{\"items\": [], \"more\": false}");
+	}
+
+	@Test
+	void historyIsNewestStartFirstAndPagesByTwenty() {
+		List<String> codes = new ArrayList<>();
+		for (int i = 0; i < 25; i++) {
+			CLOCK.advance(Duration.ofMinutes(1));
+			codes.add(finishedMatch(1));
+		}
+		MvcTestResult first = history(1, "");
+		assertThat(read(first, "$.items.length()")).isEqualTo(20);
+		assertThat(read(first, "$.items[*].code")).isEqualTo(codes.reversed().subList(0, 20));
+		assertThat(read(first, "$.more")).isEqualTo(true);
+
+		MvcTestResult second = history(1, codes.reversed().get(19).toLowerCase());
+		assertThat(read(second, "$.items[*].code")).isEqualTo(codes.reversed().subList(20, 25));
+		assertThat(read(second, "$.more")).isEqualTo(false);
+
+		assertThat(read(history(1, codes.reversed().get(4)), "$.items.length()")).isEqualTo(20);
+		assertThat(read(history(1, codes.reversed().get(5)), "$.more")).isEqualTo(false);
+	}
+
+	@Test
+	void historyFollowsTheStartNotTheCreation() {
+		String createdFirst = code(post(1, "/api/matches"));
+		CLOCK.advance(Duration.ofMinutes(1));
+		String createdSecond = code(post(1, "/api/matches"));
+		CLOCK.advance(Duration.ofMinutes(1));
+		post(1, "/api/matches/" + createdSecond + "/start");
+		attempt(1, createdSecond, "t", "o", "r", "n", "a");
+		CLOCK.advance(Duration.ofMinutes(1));
+		post(1, "/api/matches/" + createdFirst + "/start");
+		attempt(1, createdFirst, "t", "o", "r", "n", "a");
+		assertThat(read(history(1, ""), "$.items[*].code")).isEqualTo(List.of(createdFirst, createdSecond));
+	}
+
+	@Test
+	void historyRejectsACursorThatIsNoStartedMatch() {
+		String lobby = code(post(1, "/api/matches"));
+		assertError(history(1, "ABCDE"), 404, "MATCH_NOT_FOUND", "Nincs ilyen játék.");
+		assertError(history(1, "nope"), 404, "MATCH_NOT_FOUND", "Nincs ilyen játék.");
+		assertError(history(1, lobby), 404, "MATCH_NOT_FOUND", "Nincs ilyen játék.");
+	}
+
+	@Test
+	void historyNeedsAPlayerAndIsNotTakenForAMatchCode() {
+		assertThat(mvc.get().uri("/api/matches/history")).hasStatus(401);
+		assertThat(mvc.get().uri("/api/matches/history").header("Authorization", "Bearer player-1").exchange()).hasStatusOk();
+	}
+
+	@Test
 	void aRematchNeedsAFinishedMatch() {
 		String code = code(post(1, "/api/matches"));
 		assertError(post(1, "/api/matches/" + code + "/rematch"), 409, "MATCH_NOT_FINISHED", "A játék még tart.");
@@ -930,6 +1023,10 @@ class MatchApiTest {
 
 	private MvcTestResult post(int player, String uri) {
 		return mvc.post().uri(uri).header("Authorization", "Bearer player-" + player).exchange();
+	}
+
+	private MvcTestResult history(int player, String before) {
+		return mvc.get().uri("/api/matches/history").queryParam("before", before).header("Authorization", "Bearer player-" + player).exchange();
 	}
 
 	private MvcTestResult react(int player, String code, String emoji) {
