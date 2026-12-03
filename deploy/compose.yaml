@@ -37,5 +37,15 @@ services:
     ports:
       - "127.0.0.1:18080:8080"
 
+  frontend:
+    build:
+      context: ../activity
+      args:
+        VITE_DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:?set DISCORD_CLIENT_ID in .env}
+    restart: unless-stopped
+    mem_limit: 64m
+    ports:
+      - "127.0.0.1:18081:80"
+
 volumes:
   postgres-data:
