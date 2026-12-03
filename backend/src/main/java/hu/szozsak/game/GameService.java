@@ -4,7 +4,6 @@ import hu.szozsak.domain.Attempt;
 import hu.szozsak.domain.DiscordUserId;
 import hu.szozsak.domain.Game;
 import hu.szozsak.domain.InvalidWordException;
-import hu.szozsak.domain.Letter;
 import hu.szozsak.domain.Tokenizer;
 import hu.szozsak.domain.Word;
 import hu.szozsak.puzzle.Puzzle;
@@ -69,24 +68,22 @@ public class GameService {
 	}
 
 	/**
-	 * Turns the player's tiles into the guess. Today's answer and stored words count with their own
-	 * tiles, which covers split compounds such as pác|só. Otherwise the guess is the word the tiles
-	 * spell, read with its Hungarian letters: a, s, sz, o, ny is asszony, a, sz, sz, o, ny. Tiles that
-	 * spell a shorter word, such as a, n, y, á, d for anyád (a, ny, á, d), are too short.
+	 * Checks the player's tiles and returns them as the guess. Today's answer and stored words always
+	 * count. Otherwise the word the tiles spell must have five letters: a, n, y, á, d spells anyád,
+	 * which is the four letters a, ny, á, d, so it is too short. Tiles that are another five-letter
+	 * reading of the same spelling stay as typed: s, sz as in vas|szeg is not sz, sz as in asszony.
 	 */
 	private Word readGuess(Word tiles, Word answer) {
 		if (tiles.equals(answer) || words.findActive(tiles).isPresent()) {
 			return tiles;
 		}
-		List<Letter> letters = Tokenizer.tokenize(tiles.text());
-		if (letters.size() < Word.LENGTH) {
+		if (Tokenizer.tokenize(tiles.text()).size() < Word.LENGTH) {
 			throw new InvalidWordException("Túl rövid.");
 		}
-		Word guess = new Word(letters);
-		if (!guess.equals(answer) && words.findActive(guess).isEmpty() && !spelling.isWord(guess)) {
+		if (!spelling.isWord(tiles)) {
 			throw new NotInWordListException();
 		}
-		return guess;
+		return tiles;
 	}
 
 	private Game load(Puzzle puzzle, DiscordUserId player) {

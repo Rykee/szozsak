@@ -131,9 +131,11 @@ class GameApiTest {
 	}
 
 	@Test
-	void aMisSplitFiveLetterWordIsReadWithItsOwnLetters() {
+	void anotherFiveLetterReadingIsPlayedAsTyped() {
 		assertThat(attempt(1, today, "a", "s", "sz", "o", "ny")).hasStatusOk().bodyJson()
-				.extractingPath("$.attempts[0].letters").asArray().containsExactly("a", "sz", "sz", "o", "ny");
+				.extractingPath("$.attempts[0].letters").asArray().containsExactly("a", "s", "sz", "o", "ny");
+		assertThat(attempt(1, today, "a", "sz", "sz", "o", "ny")).hasStatusOk().bodyJson()
+				.extractingPath("$.attempts[1].letters").asArray().containsExactly("a", "sz", "sz", "o", "ny");
 	}
 
 	@Test
