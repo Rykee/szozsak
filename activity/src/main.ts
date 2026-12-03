@@ -30,7 +30,7 @@ function statusLine(game: GameView): string {
 function render(screen: Screen): void {
   if (app === null) return;
   const header = document.createElement("header");
-  header.innerHTML = `<h1>Szózsák</h1>`;
+  header.innerHTML = `<img class="logo" src="/icon-192.png" alt="" width="44" height="44"><h1>Szózsák</h1>`;
   const body = document.createElement("section");
   body.className = "screen";
   switch (screen.kind) {
