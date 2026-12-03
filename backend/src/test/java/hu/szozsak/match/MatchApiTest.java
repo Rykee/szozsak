@@ -104,9 +104,146 @@ class MatchApiTest {
 				 "timeLimitSeconds": 600, "remainingMs": null, "you": null,
 				 "players": [{"name": "Player 1", "you": true, "host": true, "status": "IN_PROGRESS", "marks": [],
 				              "letters": [], "attempts": 0, "solvedInMs": null, "place": null}],
-				 "spectators": [], "answer": null}
+				 "spectators": [], "answer": null, "reactions": []}
 				""".formatted(code(created)));
 		assertThat(code(created)).matches("[A-HJKMNP-Z2-9]{5}");
+	}
+
+	@Test
+	void reactionsReachEveryMemberInOrderWithTheSendersName() {
+		String code = startedMatch(1, 2);
+		post(3, "/api/matches/" + code + "/players");
+		assertThat(react(2, code, "😂")).hasStatusOk();
+		CLOCK.advance(Duration.ofSeconds(1));
+		MvcTestResult last = react(3, code, "🔥");
+		for (int viewer : List.of(1, 2, 3)) {
+			MvcTestResult view = viewer == 3 ? last : get(viewer, code);
+			assertThat(read(view, "$.reactions[*].name")).isEqualTo(List.of("Player 2", "Player 3"));
+			assertThat(read(view, "$.reactions[*].emoji")).isEqualTo(List.of("😂", "🔥"));
+		}
+		List<Integer> ids = (List<Integer>) read(last, "$.reactions[*].id");
+		assertThat(ids.get(0)).isLessThan(ids.get(1));
+	}
+
+	@Test
+	void everyEmojiOfTheSetIsAccepted() {
+		String code = startedMatch(1, 2);
+		for (String emoji : List.of("👏", "😂", "😮", "😱", "🔥", "💀", "🤯", "😭")) {
+			CLOCK.advance(Duration.ofSeconds(1));
+			assertThat(react(1, code, emoji)).hasStatusOk();
+		}
+		assertThat(read(get(2, code), "$.reactions[*].emoji")).isEqualTo(List.of("👏", "😂", "😮", "😱", "🔥", "💀", "🤯", "😭"));
+	}
+
+	@Test
+	void reactionsWorkInTheLobbyAndWhenTheMatchIsFinished() {
+		String code = code(post(1, "/api/matches"));
+		assertThat(react(1, code, "👏")).hasStatusOk();
+		CLOCK.advance(Duration.ofSeconds(1));
+		post(1, "/api/matches/" + code + "/start");
+		attempt(1, code, "t", "o", "r", "n", "a");
+		assertThat(read(get(1, code), "$.status")).isEqualTo("FINISHED");
+		CLOCK.advance(Duration.ofSeconds(1));
+		MvcTestResult afterwards = react(1, code, "🔥");
+		assertThat(afterwards).hasStatusOk();
+		assertThat(read(afterwards, "$.reactions[*].emoji")).isEqualTo(List.of("👏", "🔥"));
+	}
+
+	@Test
+	void reactionsStayVisibleForFifteenSeconds() {
+		String code = startedMatch(1, 2);
+		react(1, code, "😂");
+		CLOCK.advance(Duration.ofSeconds(10));
+		react(2, code, "🔥");
+		CLOCK.advance(Duration.ofMillis(4999));
+		assertThat(read(get(2, code), "$.reactions[*].emoji")).isEqualTo(List.of("😂", "🔥"));
+		CLOCK.advance(Duration.ofMillis(1));
+		assertThat(read(get(2, code), "$.reactions[*].emoji")).isEqualTo(List.of("🔥"));
+		CLOCK.advance(Duration.ofSeconds(10));
+		assertThat(read(get(2, code), "$.reactions.length()")).isEqualTo(0);
+	}
+
+	@Test
+	void aViewShowsAtMostTheLatestFiftyReactions() {
+		String code = startedMatch(1, 2);
+		for (int i = 0; i < 60; i++) {
+			jdbc.sql("insert into match_reaction (match_id, discord_user_id, emoji, created_at) select id, 1, '🔥', :now from match")
+					.param("now", java.time.OffsetDateTime.ofInstant(CLOCK.instant(), java.time.ZoneOffset.UTC)).update();
+		}
+		MvcTestResult view = get(2, code);
+		assertThat(read(view, "$.reactions.length()")).isEqualTo(50);
+		List<Integer> ids = (List<Integer>) read(view, "$.reactions[*].id");
+		assertThat(ids).isSorted();
+		assertThat(ids.getLast()).isEqualTo(60);
+		assertThat(ids.getFirst()).isEqualTo(11);
+	}
+
+	@Test
+	void aSecondReactionWithinHalfASecondIsRefused() {
+		String code = startedMatch(1, 2);
+		assertThat(react(1, code, "🔥")).hasStatusOk();
+		CLOCK.advance(Duration.ofMillis(499));
+		assertError(react(1, code, "😂"), 429, "TOO_MANY_REACTIONS", "Lassíts egy kicsit!");
+		assertThat(react(2, code, "😂")).hasStatusOk();
+		CLOCK.advance(Duration.ofMillis(1));
+		assertThat(react(1, code, "😂")).hasStatusOk();
+		assertThat(read(get(1, code), "$.reactions[*].emoji")).isEqualTo(List.of("🔥", "😂", "😂"));
+	}
+
+	@Test
+	void concurrentReactionsFromOneMemberLetOnlyOneThrough() throws Exception {
+		String code = startedMatch(1, 2);
+		DiscordUser player = user(1);
+		int threads = 8;
+		CountDownLatch start = new CountDownLatch(1);
+		ExecutorService pool = Executors.newFixedThreadPool(threads);
+		List<Future<String>> results = new ArrayList<>();
+		for (int i = 0; i < threads; i++) {
+			results.add(pool.submit(() -> {
+				start.await();
+				try {
+					matches.react(player, code, "🔥");
+					return "ok";
+				} catch (MatchRejectedException e) {
+					return e.reason().name();
+				}
+			}));
+		}
+		start.countDown();
+		List<String> outcomes = new ArrayList<>();
+		for (Future<String> result : results) {
+			outcomes.add(result.get());
+		}
+		pool.shutdown();
+		assertThat(outcomes.stream().filter("ok"::equals).count()).isEqualTo(1);
+		assertThat(outcomes.stream().filter("TOO_MANY_REACTIONS"::equals).count()).isEqualTo(threads - 1);
+	}
+
+	@Test
+	void onlyTheEmojiOfTheSetAreAccepted() {
+		String code = startedMatch(1, 2);
+		for (String emoji : List.of("🙂", "x", "", "🔥🔥", "👏 ")) {
+			assertError(react(1, code, emoji), 422, "INVALID_REACTION", "Ilyen reakció nincs.");
+		}
+		assertThat(mvc.post().uri("/api/matches/" + code + "/reactions").header("Authorization", "Bearer player-1")
+				.contentType(MediaType.APPLICATION_JSON).content("{}").exchange()).hasStatus(422);
+		assertThat(jdbc.sql("select count(*) from match_reaction").query(Integer.class).single()).isZero();
+		assertThat(react(1, code, "🔥")).hasStatusOk();
+	}
+
+	@Test
+	void onlyMembersReact() {
+		String code = startedMatch(1, 2);
+		assertError(react(3, code, "🔥"), 403, "NOT_IN_MATCH", "Nem vagy tagja ennek a játéknak.");
+		assertError(react(1, "ABCDE", "🔥"), 404, "MATCH_NOT_FOUND", "Nincs ilyen játék.");
+	}
+
+	@Test
+	void aSpectatorCanReact() {
+		String code = startedMatch(1, 2);
+		post(3, "/api/matches/" + code + "/players");
+		assertThat(react(3, code, "😱")).hasStatusOk();
+		assertThat(read(get(1, code), "$.reactions[0].name")).isEqualTo("Player 3");
 	}
 
 	@Test
@@ -431,7 +568,7 @@ class MatchApiTest {
 				   "attempts": 0, "solvedInMs": null, "place": null},
 				  {"name": "Player 2", "you": false, "host": false, "status": "IN_PROGRESS", "marks": [], "letters": null,
 				   "attempts": 0, "solvedInMs": null, "place": null}],
-				 "spectators": [], "answer": null}
+				 "spectators": [], "answer": null, "reactions": []}
 				""".formatted(code));
 
 		CLOCK.advance(Duration.ofSeconds(10));
@@ -641,6 +778,11 @@ class MatchApiTest {
 
 	private MvcTestResult post(int player, String uri) {
 		return mvc.post().uri(uri).header("Authorization", "Bearer player-" + player).exchange();
+	}
+
+	private MvcTestResult react(int player, String code, String emoji) {
+		return mvc.post().uri("/api/matches/" + code + "/reactions").header("Authorization", "Bearer player-" + player)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"emoji\": \"%s\"}".formatted(emoji)).exchange();
 	}
 
 	private MvcTestResult createIn(int player, String instanceId) {
