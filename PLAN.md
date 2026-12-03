@@ -103,8 +103,7 @@ create table word (
 );
 
 create table daily_puzzle (
-  puzzle_date   date primary key,
-  puzzle_number int  not null unique,
+  puzzle_date   date   primary key,                   -- puzzle number = days since launch + 1, computed
   word_id       bigint not null references word(id)
 );
 
@@ -210,8 +209,8 @@ Every live check runs against the real running service in its own worktree, with
 
 ### PR3: Daily puzzle
 - [ ] Depends on: PR2.
-- [ ] Files: `V2__daily_puzzle.sql`, `backend/.../puzzle/**`, `application.yml` (time zone and launch date), tests.
-- [ ] Change: lazy, idempotent daily selection. It picks a random unused answer word. When every answer word has been used, it reuses the least recently used one. With no answer words at all, it returns 503. `GET /api/admin/puzzle/today` returns the word. The service reads the time from an injected `Clock`.
+- [ ] Files: `V2__daily_puzzle.sql`, `backend/.../puzzle/**`, `application.properties` (time zone and launch date), tests.
+- [ ] Change: lazy, idempotent daily selection. It picks a random unused answer word. When every answer word has been used, it reuses the least recently used one. With no answer words at all, it returns 503. `GET /api/admin/puzzle/today` returns the word. `PuzzleCalendar` reads the time from a `Clock`, so tests use fixed clocks.
 - [ ] Result: every caller on a Budapest calendar day gets the same word.
 - [ ] Unit: 20 concurrent first requests produce one `daily_puzzle` row. A fixed `Clock` at 23:59:59 and at 00:00:00 Budapest time gives two different puzzles. With an empty pool the service returns 503.
 - [ ] Live: two curl calls to `/api/admin/puzzle/today` return the same word.

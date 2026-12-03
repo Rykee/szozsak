@@ -1,6 +1,7 @@
 package hu.szozsak.web;
 
 import hu.szozsak.domain.InvalidWordException;
+import hu.szozsak.puzzle.NoAnswerWordsException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -13,5 +14,11 @@ class ApiErrorHandler {
 	@ResponseStatus(HttpStatus.UNPROCESSABLE_CONTENT)
 	ApiError invalidWord(InvalidWordException e) {
 		return new ApiError("INVALID_WORD", e.getMessage());
+	}
+
+	@ExceptionHandler(NoAnswerWordsException.class)
+	@ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+	ApiError noAnswerWords(NoAnswerWordsException e) {
+		return new ApiError("NO_ANSWER_WORDS", e.getMessage());
 	}
 }

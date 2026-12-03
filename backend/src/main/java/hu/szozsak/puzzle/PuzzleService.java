@@ -1,0 +1,54 @@
+package hu.szozsak.puzzle;
+
+import hu.szozsak.words.WordRepository;
+import java.time.LocalDate;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+
+@Service
+public class PuzzleService {
+
+	private final JdbcClient jdbc;
+	private final PuzzleCalendar calendar;
+
+	PuzzleService(JdbcClient jdbc, PuzzleCalendar calendar) {
+		this.jdbc = jdbc;
+		this.calendar = calendar;
+	}
+
+	public Puzzle today() {
+		return puzzleFor(calendar.today());
+	}
+
+	/**
+	 * Returns the date's puzzle and picks its word on first use. The pick prefers answer words never
+	 * used, then the least recently used, with ties broken at random. Concurrent first calls insert
+	 * one row: the losers hit the primary key and do nothing, then read the winner's row.
+	 */
+	Puzzle puzzleFor(LocalDate date) {
+		jdbc.sql("""
+				insert into daily_puzzle (puzzle_date, word_id)
+				select :date, w.id
+				from word w
+				left join daily_puzzle used on used.word_id = w.id
+				where w.is_answer and w.deleted_at is null
+				group by w.id
+				order by max(used.puzzle_date) nulls first, random()
+				limit 1
+				on conflict (puzzle_date) do nothing
+				""")
+				.param("date", date)
+				.update();
+		// No deleted_at filter: deleting today's word does not change today's puzzle.
+		return jdbc.sql("""
+				select w.id, w.letters, w.is_answer
+				from daily_puzzle p join word w on w.id = p.word_id
+				where p.puzzle_date = :date
+				""")
+				.param("date", date)
+				.query(WordRepository::map)
+				.optional()
+				.map(word -> new Puzzle(date, calendar.number(date), word))
+				.orElseThrow(NoAnswerWordsException::new);
+	}
+}

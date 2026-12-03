@@ -76,7 +76,7 @@ public class WordRepository {
 				.list();
 	}
 
-	static StoredWord map(ResultSet rs, int row) throws SQLException {
+	public static StoredWord map(ResultSet rs, int row) throws SQLException {
 		return new StoredWord(rs.getLong("id"), Word.parse(rs.getString("letters")), rs.getBoolean("is_answer"));
 	}
 }
