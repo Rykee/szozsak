@@ -36,6 +36,9 @@ export type MatchView =
   | (MatchFields & { status: "FINISHED"; you: FinishedBoard });
 
 export type MatchStatus = MatchView["status"];
+export type LobbyView = Extract<MatchView, { status: "LOBBY" }>;
+export type PlayingView = Extract<MatchView, { status: "PLAYING" }>;
+export type FinishedView = Extract<MatchView, { status: "FINISHED" }>;
 
 const MATCH_STATUSES: readonly MatchStatus[] = ["LOBBY", "PLAYING", "FINISHED"];
 

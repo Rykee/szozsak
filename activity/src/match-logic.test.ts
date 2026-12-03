@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCountdown, formatDuration, isCompleteCode, isWinner, normalizeCode, rankingRows, remainingNow } from "./match-logic";
+import { resultHeadline, formatCountdown, formatDuration, isCompleteCode, isWinner, normalizeCode, rankingRows, remainingNow } from "./match-logic";
 import type { Player } from "./match";
 
 function player(overrides: Partial<Player>): Player {
@@ -81,6 +81,20 @@ describe("rankingRows", () => {
 
   it("marks your own row", () => {
     expect(rankingRows(players).map((row) => row.you)).toEqual([false, true, false, false]);
+  });
+});
+
+describe("resultHeadline", () => {
+  it("congratulates the winner, ties included", () => {
+    expect(resultHeadline(player({ you: true, place: 1 }))).toBe("Nyertél!");
+  });
+
+  it("names the place of a player who solved it but did not win", () => {
+    expect(resultHeadline(player({ you: true, place: 3 }))).toBe("Megoldottad, 3. helyen végeztél.");
+  });
+
+  it("is gentle with a player who did not solve it", () => {
+    expect(resultHeadline(player({ you: true, place: null, status: "LOST" }))).toBe("Most nem sikerült kitalálnod.");
   });
 });
 

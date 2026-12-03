@@ -107,3 +107,19 @@ export function renderBoard(game: Board, options: BoardOptions): HTMLElement {
   }
   return board;
 }
+
+/** A solved word on one row of green tiles, for showing the answer. */
+export function renderWord(letters: readonly string[]): HTMLElement {
+  const word = document.createElement("div");
+  word.className = "board board--word";
+  word.style.setProperty("--columns", String(letters.length));
+  const rowElement = document.createElement("div");
+  rowElement.className = "row";
+  for (const letter of letters) {
+    const element = tile(letter, null);
+    element.classList.add("tile--green");
+    rowElement.append(element);
+  }
+  word.append(rowElement);
+  return word;
+}

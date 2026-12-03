@@ -54,6 +54,13 @@ export function rankingRows(players: readonly Player[]): RankingRow[] {
   }));
 }
 
+/** The line above the results table, from the caller's own row. */
+export function resultHeadline(me: Player): string {
+  if (me.place === 1) return "Nyertél!";
+  if (me.place !== null) return `Megoldottad, ${me.place}. helyen végeztél.`;
+  return "Most nem sikerült kitalálnod.";
+}
+
 /** Whether the caller came first. Ties for first place count. */
 export function isWinner(players: readonly Player[]): boolean {
   return players.some((player) => player.you && player.place === 1);

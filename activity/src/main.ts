@@ -19,7 +19,7 @@ function render(screen: Screen): void {
   // Everything the previous screen started (key listeners, timers) stops here.
   leaving.abort();
   leaving = new AbortController();
-  const header = renderHeader(screen.kind === "ready" ? screen.game.puzzleNumber : null);
+  const header = renderHeader(screen.kind === "ready" ? { puzzleNumber: screen.game.puzzleNumber } : {});
   const body = document.createElement("section");
   body.className = "screen";
   switch (screen.kind) {

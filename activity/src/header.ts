@@ -1,28 +1,52 @@
 import { isMuted, setMuted } from "./sound";
 
 const CHART = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M4 20h4V10H4v10zm6 0h4V4h-4v16zm6 0h4v-7h-4v7z"/></svg>`;
+const HOME = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 3 2 12h3v8h5v-6h4v6h5v-8h3L12 3z"/></svg>`;
 const SPEAKER = `<path fill="currentColor" d="M4 9v6h4l5 4V5L8 9H4z"/>`;
 const SOUND_ON = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">${SPEAKER}<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>`;
 const SOUND_OFF = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">${SPEAKER}<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M16 9l5 6M21 9l-5 6"/></svg>`;
 
-export type Header = { element: HTMLElement; actions: HTMLElement };
+export type Header = {
+  element: HTMLElement;
+  /** The buttons on the right. */
+  actions: HTMLElement;
+  /** Next to the title: the match countdown. Empty, and so hidden, until something sets its text. */
+  clock: HTMLElement;
+};
+
+export type HeaderOptions = {
+  /** Shown as "#3" next to the title. */
+  puzzleNumber?: number;
+  /** Adds a button on the left that goes back to the home screen. */
+  onHome?: () => void;
+};
 
 /** The page header: icon, title, and optional puzzle number, with a slot for buttons on the right. */
-export function renderHeader(puzzleNumber: number | null): Header {
+export function renderHeader(options: HeaderOptions = {}): Header {
   const element = document.createElement("header");
   const brand = document.createElement("div");
   brand.className = "brand";
   brand.innerHTML = `<img class="logo" src="/icon-192.png" alt="" width="44" height="44"><h1>Szózsák</h1>`;
-  if (puzzleNumber !== null) {
+  if (options.puzzleNumber !== undefined) {
     const number = document.createElement("span");
     number.className = "puzzle-number";
-    number.textContent = `#${puzzleNumber}`;
+    number.textContent = `#${options.puzzleNumber}`;
     brand.append(number);
   }
+  const clock = document.createElement("span");
+  clock.className = "clock";
+  clock.setAttribute("role", "timer");
+  clock.setAttribute("aria-label", "Hátralévő idő");
+  brand.append(clock);
   const actions = document.createElement("div");
   actions.className = "header-actions";
+  if (options.onHome !== undefined) {
+    const home = homeButton(options.onHome);
+    home.classList.add("header-home");
+    element.append(home);
+  }
   element.append(brand, actions);
-  return { element, actions };
+  return { element, actions, clock };
 }
 
 function iconButton(label: string, icon: string, onClick: (button: HTMLButtonElement) => void): HTMLButtonElement {
@@ -37,6 +61,11 @@ function iconButton(label: string, icon: string, onClick: (button: HTMLButtonEle
     button.blur();
   });
   return button;
+}
+
+/** The button that goes back to the home screen. */
+function homeButton(onClick: () => void): HTMLButtonElement {
+  return iconButton("Főoldal", HOME, onClick);
 }
 
 /** The button that opens the results window. */
