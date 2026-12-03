@@ -20,7 +20,7 @@ export type GameView = Board & { puzzleNumber: number };
 export const MARKS: readonly Mark[] = ["GREEN", "YELLOW", "GREY"];
 export const STATUSES: readonly GameStatus[] = ["IN_PROGRESS", "WON", "LOST"];
 
-function parseAttempt(value: unknown): Attempt {
+export function parseAttempt(value: unknown): Attempt {
   if (!isRecord(value)) throw new InvalidResponse("attempt is not an object");
   const letters = strings(field(value, "letters"), "letters");
   const marks = list(field(value, "marks"), "marks").map((mark) => oneOf(MARKS, mark, "mark"));
