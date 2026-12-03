@@ -264,13 +264,13 @@ Every live check runs against the real running service in its own worktree, with
 
 ### PR9: Containers and server deploy (pauses for your go)
 - [ ] Depends on: PR5.
-- [ ] Files: `backend/Dockerfile`, `backend/.dockerignore`, `bootJar` named `app.jar` in `build.gradle.kts`, `deploy/compose.yaml` (Postgres and backend, ports on `127.0.0.1` only), `deploy/.env.example`, `deploy/nginx/szozsak.conf`.
+- [ ] Files: `backend/Dockerfile`, `backend/.dockerignore`, `bootJar` named `app.jar` in `build.gradle.kts`, `deploy/compose.yaml` (Postgres and backend, ports on `127.0.0.1` only), `deploy/.env.example`, `deploy/nginx/szozsak.conf`, `deploy/deploy.sh`.
 - [ ] Change: one container per service. Postgres 18 keeps its data in a named volume. The backend image builds the jar in a JDK 25 stage and runs it as a non-root user on a JRE 25 image, capped at 512 MB by default. The host nginx terminates TLS for `szozsak.deaths-coffer.com` and proxies `/api/` to `127.0.0.1:18080`.
-- [ ] Result: `docker compose --env-file .env up -d --build` in `deploy/` starts the stack.
-- [ ] Unit: the full test suite passes.
-- [ ] Live, local: the same compose file on this PC migrates a fresh database, imports words, picks a puzzle, and returns 401 without a token.
-- [ ] Live, server: `https://szozsak.deaths-coffer.com/actuator/health` returns UP, and the admin API works through nginx. The certificate and nginx block were checked on 2026-12-03: TLS verifies, and nginx 1.18 answers 502 until the containers run.
-- [ ] Perf: idle memory fits the server. Measured locally: backend 234 MiB, Postgres 55 MiB.
+- [x] Result: `deploy/deploy.sh` ships the committed HEAD to `~/szozsak` on the server, keeps the server's `.env`, and rebuilds. The server is Ubuntu 22.04 on aarch64 with 23 GiB of memory. `docker-compose-v2` was installed for this.
+- [x] Unit: the full test suite passes.
+- [x] Live, local: the same compose file on this PC migrates a fresh database, imports words, picks a puzzle, and returns 401 without a token.
+- [x] Live, server: on 2026-12-03, `https://szozsak.deaths-coffer.com/actuator/health` returned UP over verified TLS. Requests without a token, without the admin key, or with a forged Discord token got 401. The forged token reached Discord's real API. The admin API through nginx returned 503 `NO_ANSWER_WORDS` on the empty database.
+- [x] Perf: idle memory fits the server. Measured on the server: backend 251 MiB of its 512 MiB cap, Postgres 46 MiB.
 
 ### PR10: Share results (review-gated, optional)
 - [ ] Depends on: PR8.
