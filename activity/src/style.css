@@ -56,11 +56,14 @@ h1 {
   /* Shrinks with the height on short screens, so the keyboard stays in view. */
   width: min(100%, 21rem, calc((100dvh - var(--chrome-height)) * 0.83));
   margin: 0 auto;
+  /* Letter sizes below are in cqi, a share of the board's width, so they scale with the tiles. */
+  container-type: inline-size;
 }
 
 .row {
   display: grid;
-  grid-template-columns: repeat(var(--columns), 1fr);
+  /* minmax(0, ...) keeps a letter from widening its column. */
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
   gap: 0.35rem;
 }
 
@@ -70,14 +73,17 @@ h1 {
   place-items: center;
   border: 2px solid var(--tile-border);
   border-radius: 0.3rem;
-  font-size: clamp(1.2rem, 7vw, 2rem);
+  min-width: 0;
+  overflow: hidden;
+  font-size: 11cqi;
+  line-height: 1;
   font-weight: 800;
   user-select: none;
 }
 
 .tile--filled { border-color: var(--tile-filled-border); }
-.tile--two { font-size: clamp(1rem, 5.5vw, 1.6rem); }
-.tile--three { font-size: clamp(0.85rem, 4.5vw, 1.25rem); }
+.tile--two { font-size: 8cqi; }
+.tile--three { font-size: 6cqi; }
 .tile--green { background: var(--green); border-color: var(--green); }
 .tile--yellow { background: var(--yellow); border-color: var(--yellow); }
 .tile--grey { background: var(--grey); border-color: var(--grey); }
@@ -175,4 +181,10 @@ h1 {
   .status { margin-top: 0.5rem; min-height: 1.2em; }
   .key { height: 2.5rem; }
   .keyboard { gap: 0.3rem; margin-top: 0.5rem; }
+}
+
+@media (max-height: 600px) {
+  :root { --chrome-height: 20rem; }
+  .key { height: 2.1rem; }
+  .keyboard { gap: 0.25rem; }
 }
