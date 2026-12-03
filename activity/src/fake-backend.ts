@@ -148,13 +148,13 @@ function createFakeMatch(options: FakeOptions, otherHosts: boolean, createdAt: n
   function view(now: number): MatchView {
     const started = startedBy(now);
     const hostFlags = (index: number): boolean => otherHosts && index === 0;
-    const base = { code, youAreHost: !otherHosts, maxPlayers: MAX_PLAYERS, timeLimitSeconds: options.limitSeconds };
+    const base = { code, youAreHost: !otherHosts, maxPlayers: MAX_PLAYERS, timeLimitSeconds: options.limitSeconds, role: "PLAYER" as const, spectators: [], reactions: [], rematch: null };
     const joined = bots.flatMap((bot, index) => (started !== null || now >= createdAt + bot.joinsAfterMs ? [{ bot, index }] : []));
 
     if (started === null) {
       const you: Player = { name: YOU, you: true, host: !otherHosts, status: "IN_PROGRESS", marks: [], letters: [], attempts: 0, solvedInMs: null, place: null };
       const others = joined.map(({ bot, index }): Player => ({ name: bot.name, you: false, host: hostFlags(index), status: "IN_PROGRESS", marks: [], letters: null, attempts: 0, solvedInMs: null, place: null }));
-      return { ...base, status: "LOBBY", you: null, players: inJoinOrder(you, others) };
+      return { ...base, status: "LOBBY", you: null, answer: null, players: inJoinOrder(you, others) };
     }
 
     const elapsed = Math.min(now - started, limitMs);
@@ -186,9 +186,10 @@ function createFakeMatch(options: FakeOptions, otherHosts: boolean, createdAt: n
       }),
     );
     const players = inJoinOrder(you, others);
-    if (!finished) return { ...base, status: "PLAYING", you: myBoard, remainingMs: limitMs - (now - started), players };
+    if (!finished) return { ...base, status: "PLAYING", you: myBoard, answer: myBoard.answer, remainingMs: limitMs - (now - started), players };
     const revealed = boardOf(mine, answer, "always");
-    return { ...base, status: "FINISHED", you: { ...revealed, answer: { word: answer.join(""), letters: [...answer] } }, players: ranked(players) };
+    const revealedAnswer = { word: answer.join(""), letters: [...answer] };
+    return { ...base, status: "FINISHED", you: { ...revealed, answer: revealedAnswer }, answer: revealedAnswer, players: ranked(players) };
   }
 
   return {
@@ -203,7 +204,7 @@ function createFakeMatch(options: FakeOptions, otherHosts: boolean, createdAt: n
       const before = view(now);
       if (before.status === "LOBBY") throw new ApiError(409, "MATCH_NOT_STARTED", "A játék még nem kezdődött el.");
       if (before.status === "FINISHED") throw new ApiError(409, "MATCH_OVER", "Vége a játéknak.");
-      if (before.you.status !== "IN_PROGRESS") throw new ApiError(409, "GAME_OVER", "Ennek a játéknak vége.");
+      if (before.you === null || before.you.status !== "IN_PROGRESS") throw new ApiError(409, "GAME_OVER", "Ennek a játéknak vége.");
       checkGuess(letters);
       mine.push({ letters: [...letters], marks: score(letters, answer) });
       lastGuessAt = now;

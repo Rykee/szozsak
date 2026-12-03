@@ -28,7 +28,7 @@ function parseAttempt(value: unknown): Attempt {
   return { letters, marks };
 }
 
-function parseAnswer(value: unknown): Answer {
+export function parseAnswer(value: unknown): Answer {
   if (!isRecord(value)) throw new InvalidResponse("answer is not an object");
   return { word: text(field(value, "word"), "answer.word"), letters: strings(field(value, "letters"), "answer.letters") };
 }

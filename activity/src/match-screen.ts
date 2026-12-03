@@ -4,7 +4,7 @@ import { renderFinished } from "./finished";
 import { launchFireworks } from "./fireworks";
 import type { Board } from "./game";
 import { renderLobby } from "./lobby";
-import { formatCountdown, isWinner, remainingNow } from "./match-logic";
+import { boardShape, formatCountdown, isWinner, remainingNow } from "./match-logic";
 import type { MatchStatus, MatchView, PlayingView } from "./match";
 import { renderOpponents } from "./opponents";
 import { InvalidResponse } from "./parse";
@@ -40,7 +40,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 function boardOf(view: MatchView): Board {
-  if (view.status === "LOBBY") throw new InvalidResponse("a match that has not started has no board");
+  if (view.you === null) throw new InvalidResponse("this match has no board for you");
   return view.you;
 }
 
@@ -98,6 +98,7 @@ export function startMatch(root: HTMLElement, clock: HTMLElement, initial: Match
   }
 
   function drawPlaying(next: PlayingView): void {
+    if (next.role !== "PLAYER") return;
     const side = el("aside", "match-side");
     opponentsHost = el("div", "opponents-host");
     side.append(opponentsHost);
@@ -145,7 +146,8 @@ export function startMatch(root: HTMLElement, clock: HTMLElement, initial: Match
   }
 
   function drawOpponents(next: PlayingView): void {
-    opponentsHost?.replaceChildren(renderOpponents(next.players, next.you.wordLength, next.you.maxAttempts));
+    const { wordLength, maxAttempts } = boardShape(next);
+    opponentsHost?.replaceChildren(renderOpponents(next.players, wordLength, maxAttempts));
   }
 
   function drawFinished(next: Extract<MatchView, { status: "FINISHED" }>): void {

@@ -9,7 +9,7 @@ export function renderFinished(view: FinishedView, onHome: () => void): HTMLElem
   const me = view.players.find((player) => player.you);
   root.append(el("h2", isWinner(view.players) ? "finished-title finished-title--won" : "finished-title", me === undefined ? "Vége a játéknak." : resultHeadline(me)));
 
-  root.append(el("p", "finished-label", "A megfejtés"), renderWord(view.you.answer.letters));
+  root.append(el("p", "finished-label", "A megfejtés"), renderWord(view.answer.letters));
 
   const table = el("div", "ranking");
   table.setAttribute("role", "table");
