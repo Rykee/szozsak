@@ -19,6 +19,14 @@ class GameTest {
 	}
 
 	@Test
+	void replayingTheStoredGuessesRestoresTheGame() {
+		Game game = Game.replay(ANSWER, List.of(MISS, ANSWER));
+		assertThat(game.status()).isEqualTo(GameStatus.WON);
+		assertThat(game.attempts()).hasSize(2);
+		assertThat(Game.replay(ANSWER, List.of())).isEqualTo(Game.start(ANSWER));
+	}
+
+	@Test
 	void solvingWinsAndEndsTheGame() {
 		Game game = Game.start(ANSWER);
 		game = game.with(game.play(Word.parse("aorta")));
