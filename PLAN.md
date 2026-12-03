@@ -169,7 +169,7 @@ Step 0 git repository
 
 ## PR sections
 
-Every live check runs against the real running service in its own worktree, with Postgres from `docker compose`. The service is driven with the `run` skill. The Activity is driven with a project verify skill made by `/create-verification-skill` in PR 7.
+Every live check runs against the real running service in its own worktree, with Postgres started by `./gradlew bootRun` through `backend/compose.yaml`. The service is driven with the `run` skill. The Activity is driven with a project verify skill made by `/create-verification-skill` in PR 7.
 
 ### Step 0: Git repository
 - [ ] Depends on: nothing.
@@ -181,9 +181,9 @@ Every live check runs against the real running service in its own worktree, with
 
 ### PR0: Scaffold
 - [ ] Depends on: Step 0.
-- [ ] Files: `docker-compose.yml`, `backend/**` (Gradle wrapper, `build.gradle.kts`, `SzozsakApplication.java`, `application.yml`, Flyway `V1__baseline.sql`), `.github/workflows/ci.yml`.
+- [ ] Files: `backend/**` (Gradle wrapper, `build.gradle.kts`, `settings.gradle.kts`, `compose.yaml`, `SzozsakApplication.java`, `SecurityConfig.java`, `application.properties`), `.github/workflows/ci.yml`.
 - [ ] Change: generate a Spring Boot project with Web, Security, Data JDBC, Flyway, PostgreSQL, Actuator, and Testcontainers, using the current Spring Boot release from start.spring.io. Add a CI job that runs `./gradlew test`.
-- [ ] Result: `docker compose up -d && ./gradlew bootRun` starts the service on :8080.
+- [ ] Result: `./gradlew bootRun` in `backend/` starts Postgres through Spring Boot's Docker Compose support and serves on :8080.
 - [ ] Unit: one Testcontainers context-load test passes locally and in CI.
 - [ ] Live: `curl localhost:8080/actuator/health` returns `{"status":"UP"}`.
 - [ ] Perf: does not apply, because there is no request path yet. Record cold start time as the baseline.
@@ -199,7 +199,7 @@ Every live check runs against the real running service in its own worktree, with
 
 ### PR2: Word storage and admin API
 - [ ] Depends on: PR1.
-- [ ] Files: `V2__word.sql`, `backend/.../words/**`, `backend/.../security/AdminKeyFilter.java`, `SecurityConfig.java`, tests.
+- [ ] Files: `V1__word.sql`, `backend/.../words/**`, `backend/.../security/AdminKeyFilter.java`, `SecurityConfig.java`, tests.
 - [ ] Change: the `word` table and the admin word endpoints, behind the admin key.
 - [ ] Result: an admin can add, list, delete, and bulk-import words.
 - [ ] Unit: running PUT twice leaves one row. DELETE of an absent word returns 204. `pác|só` stores `{p,á,c,s,ó}`. A 4-letter word returns 422. A missing or wrong key returns 401.
@@ -208,7 +208,7 @@ Every live check runs against the real running service in its own worktree, with
 
 ### PR3: Daily puzzle
 - [ ] Depends on: PR2.
-- [ ] Files: `V3__daily_puzzle.sql`, `backend/.../puzzle/**`, `application.yml` (time zone and launch date), tests.
+- [ ] Files: `V2__daily_puzzle.sql`, `backend/.../puzzle/**`, `application.yml` (time zone and launch date), tests.
 - [ ] Change: lazy, idempotent daily selection. It picks a random unused answer word. When every answer word has been used, it reuses the least recently used one. With no answer words at all, it returns 503. `GET /api/admin/puzzle/today` returns the word. The service reads the time from an injected `Clock`.
 - [ ] Result: every caller on a Budapest calendar day gets the same word.
 - [ ] Unit: 20 concurrent first requests produce one `daily_puzzle` row. A fixed `Clock` at 23:59:59 and at 00:00:00 Budapest time gives two different puzzles. With an empty pool the service returns 503.
@@ -226,7 +226,7 @@ Every live check runs against the real running service in its own worktree, with
 
 ### PR5: Attempts and game state
 - [ ] Depends on: PR3, PR4.
-- [ ] Files: `V4__attempt.sql`, `backend/.../game/**`, `ApiErrorHandler.java`, tests.
+- [ ] Files: `V3__attempt.sql`, `backend/.../game/**`, `ApiErrorHandler.java`, tests.
 - [ ] Change: `GET /api/puzzle/today` and `POST /api/puzzle/today/attempts`, with all error codes from the API section. The handler parses the request into `Word`, loads the `Game`, calls `play`, and inserts the attempt in one transaction.
 - [ ] Result: a player can play today's puzzle to WON or LOST, and reopening restores the game.
 - [ ] Unit: a full game ends in WON and returns the answer. Six misses end in LOST. A seventh attempt returns 409 `GAME_OVER`. A stale `puzzleNumber` returns 409 `PUZZLE_EXPIRED`. Words outside the dictionary and bad letters do not use up an attempt. Two concurrent submits of attempt 3 give one 200 and one 409.
