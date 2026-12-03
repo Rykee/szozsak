@@ -218,11 +218,11 @@ Every live check runs against the real running service in its own worktree, with
 
 ### PR4: Discord identity
 - [ ] Depends on: PR0.
-- [ ] Files: `backend/.../discord/{DiscordOAuthClient,DiscordUserResolver,BearerTokenFilter}.java`, `AuthController.java`, `application.yml` (client ID, secret from the environment), tests with WireMock.
+- [ ] Files: `backend/.../discord/{DiscordClient,AuthController,MeController}.java`, `backend/.../security/BearerTokenFilter.java`, `DiscordUserId.java`, `application.properties` (client ID and secret from `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET`), tests with a fake Discord built on the JDK `HttpServer`.
 - [ ] Change: `POST /api/auth/token`, plus a bearer filter that resolves a `DiscordUserId` through `GET /users/@me` with a 10-minute Caffeine cache.
 - [ ] Result: a request with a valid Discord token has a known player.
 - [ ] Unit: WireMock stands in for Discord. A valid token resolves the user. An invalid token returns 401. The second request is served from the cache and makes no extra Discord call.
-- [ ] Live: register the Discord application in the Developer Portal. Get a code through the portal's OAuth2 URL with the `identify` scope. Exchange it with curl. A protected test endpoint returns your real user ID.
+- [ ] Live: moved to PR7. An Activity code is exchanged without a `redirect_uri`, while a code from the portal's OAuth2 URL generator needs one, so only the Activity proves the real flow. PR7's live check shows `GET /api/me` returning your real user ID.
 - [ ] Perf: a cached token adds under 1 ms per request.
 
 ### PR5: Attempts and game state

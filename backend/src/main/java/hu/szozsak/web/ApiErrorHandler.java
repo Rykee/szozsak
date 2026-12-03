@@ -1,5 +1,7 @@
 package hu.szozsak.web;
 
+import hu.szozsak.discord.DiscordUnavailableException;
+import hu.szozsak.discord.InvalidCodeException;
 import hu.szozsak.domain.InvalidWordException;
 import hu.szozsak.puzzle.NoAnswerWordsException;
 import org.springframework.http.HttpStatus;
@@ -20,5 +22,17 @@ class ApiErrorHandler {
 	@ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
 	ApiError noAnswerWords(NoAnswerWordsException e) {
 		return new ApiError("NO_ANSWER_WORDS", e.getMessage());
+	}
+
+	@ExceptionHandler(InvalidCodeException.class)
+	@ResponseStatus(HttpStatus.BAD_REQUEST)
+	ApiError invalidCode(InvalidCodeException e) {
+		return new ApiError("INVALID_CODE", e.getMessage());
+	}
+
+	@ExceptionHandler(DiscordUnavailableException.class)
+	@ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+	ApiError discordUnavailable(DiscordUnavailableException e) {
+		return new ApiError("DISCORD_UNAVAILABLE", e.getMessage());
 	}
 }
