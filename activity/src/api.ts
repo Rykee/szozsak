@@ -38,3 +38,13 @@ export async function exchangeCode(code: string): Promise<string> {
 export async function fetchToday(accessToken: string): Promise<GameView> {
   return parseGameView(await request("/api/puzzle/today", { headers: { Authorization: `Bearer ${accessToken}` } }));
 }
+
+export async function submitAttempt(accessToken: string, puzzleNumber: number, letters: readonly string[]): Promise<GameView> {
+  return parseGameView(
+    await request("/api/puzzle/today/attempts", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ puzzleNumber, letters }),
+    }),
+  );
+}

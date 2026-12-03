@@ -6,8 +6,10 @@
   --tile-filled-border: #66746e;
   --green: #3c9f6a;
   --yellow: #d6a23a;
-  --grey: #4b4f59;
+  --grey: #4c5551;
   color-scheme: dark;
+  /* Height of everything but the board: header, status line, keyboard, padding. */
+  --chrome-height: 27rem;
 }
 
 * { box-sizing: border-box; }
@@ -51,7 +53,8 @@ h1 {
 .board {
   display: grid;
   gap: 0.35rem;
-  width: min(100%, 21rem);
+  /* Shrinks with the height on short screens, so the keyboard stays in view. */
+  width: min(100%, 21rem, calc((100dvh - var(--chrome-height)) * 0.83));
   margin: 0 auto;
 }
 
@@ -80,3 +83,96 @@ h1 {
 .tile--grey { background: var(--grey); border-color: var(--grey); }
 
 .status { margin-top: 1rem; color: var(--muted); font-weight: 600; }
+
+.screen { position: relative; }
+
+.toast {
+  position: absolute;
+  top: 0.5rem;
+  left: 50%;
+  transform: translate(-50%, -0.5rem);
+  padding: 0.5rem 0.9rem;
+  border-radius: 0.4rem;
+  background: var(--text);
+  color: var(--bg);
+  font-weight: 700;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms, transform 150ms;
+  z-index: 1;
+}
+
+.toast--visible { opacity: 1; transform: translate(-50%, 0); }
+
+.tile--reveal {
+  animation: flip var(--flip-ms, 500ms) ease-in-out backwards;
+  animation-delay: calc(var(--i) * 300ms);
+}
+
+.tile--reveal.tile--green { --mark: var(--green); }
+.tile--reveal.tile--yellow { --mark: var(--yellow); }
+.tile--reveal.tile--grey { --mark: var(--grey); }
+
+@keyframes flip {
+  0% { transform: rotateX(0); background: transparent; border-color: var(--tile-filled-border); }
+  49% { transform: rotateX(90deg); background: transparent; border-color: var(--tile-filled-border); }
+  50% { transform: rotateX(90deg); background: var(--mark); border-color: var(--mark); }
+  100% { transform: rotateX(0); background: var(--mark); border-color: var(--mark); }
+}
+
+.row--shake { animation: shake 400ms; }
+
+@keyframes shake {
+  20%, 60% { transform: translateX(-0.4rem); }
+  40%, 80% { transform: translateX(0.4rem); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile--reveal, .row--shake { animation: none; }
+}
+
+.keyboard {
+  display: grid;
+  gap: 0.4rem;
+  margin: 1rem auto 0;
+  width: min(100%, 32rem);
+}
+
+.keyboard-row {
+  display: flex;
+  justify-content: center;
+  gap: 0.25rem;
+}
+
+.key {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 2.6rem;
+  height: 3.1rem;
+  border: 0;
+  border-radius: 0.35rem;
+  background: #59635f;
+  color: var(--text);
+  font: inherit;
+  font-size: clamp(0.75rem, 3.6vw, 1rem);
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.key--multi { max-width: 3.2rem; font-size: clamp(0.65rem, 3.2vw, 0.9rem); }
+.key--wide { max-width: 8rem; flex-grow: 3; }
+.key--green { background: var(--green); }
+.key--yellow { background: var(--yellow); }
+.key--grey { background: #2f3633; color: var(--muted); }
+.key:active { filter: brightness(1.2); }
+
+@media (max-height: 700px) {
+  :root { --chrome-height: 23rem; }
+  main { padding-top: 0.5rem; }
+  header { padding-bottom: 0.4rem; }
+  .screen { padding-top: 0.75rem; }
+  .status { margin-top: 0.5rem; min-height: 1.2em; }
+  .key { height: 2.5rem; }
+  .keyboard { gap: 0.3rem; margin-top: 0.5rem; }
+}

@@ -1,31 +1,16 @@
 import "./style.css";
-import { ApiError, fetchToday } from "./api";
-import { renderBoard } from "./board";
+import { ApiError, fetchToday, submitAttempt } from "./api";
 import { isInsideDiscord, login } from "./discord";
 import type { GameView } from "./game";
+import { startPlay } from "./play";
 
 type Screen =
   | { kind: "loading" }
   | { kind: "outside-discord" }
   | { kind: "error"; message: string }
-  | { kind: "ready"; game: GameView };
+  | { kind: "ready"; game: GameView; accessToken: string };
 
 const app = document.querySelector<HTMLElement>("#app");
-
-function statusLine(game: GameView): string {
-  switch (game.status) {
-    case "IN_PROGRESS":
-      return `${game.attempts.length}/${game.maxAttempts} tipp`;
-    case "WON":
-      return `Kitaláltad ${game.attempts.length}/${game.maxAttempts} tippből!`;
-    case "LOST":
-      return `A megfejtés: ${game.answer?.word.toUpperCase() ?? ""}`;
-    default: {
-      const _exhaustive: never = game.status;
-      return _exhaustive;
-    }
-  }
-}
 
 function render(screen: Screen): void {
   if (app === null) return;
@@ -50,10 +35,11 @@ function render(screen: Screen): void {
       number.className = "puzzle-number";
       number.textContent = `#${screen.game.puzzleNumber}`;
       header.append(number);
-      const status = document.createElement("p");
-      status.className = "status";
-      status.textContent = statusLine(screen.game);
-      body.append(renderBoard(screen.game), status);
+      const { accessToken } = screen;
+      startPlay(body, screen.game, {
+        submit: (puzzleNumber, letters) => submitAttempt(accessToken, puzzleNumber, letters),
+        reload: () => fetchToday(accessToken),
+      });
       break;
     }
     default: {
@@ -72,7 +58,7 @@ async function start(): Promise<void> {
   render({ kind: "loading" });
   try {
     const accessToken = await login(import.meta.env.VITE_DISCORD_CLIENT_ID);
-    render({ kind: "ready", game: await fetchToday(accessToken) });
+    render({ kind: "ready", game: await fetchToday(accessToken), accessToken });
   } catch (error) {
     const message = error instanceof ApiError ? error.message : "Nem sikerült betölteni a játékot. Próbáld újra később.";
     render({ kind: "error", message });
