@@ -9,16 +9,17 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * A stand-in for the Discord API. Code "good-code" exchanges for token "good-token", which
- * belongs to user 80351110224678912. Token "broken-token" makes Discord answer 500.
+ * belongs to user 80351110224678912. Token "player-N" belongs to user N. Token "broken-token"
+ * makes Discord answer 500.
  */
-final class FakeDiscord {
+public final class FakeDiscord {
 
-	static final String USER_ID = "80351110224678912";
+	public static final String USER_ID = "80351110224678912";
 
 	final AtomicInteger userLookups = new AtomicInteger();
 	private final HttpServer server;
 
-	FakeDiscord() throws IOException {
+	public FakeDiscord() throws IOException {
 		server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
 		server.createContext("/oauth2/token", exchange -> {
 			String form = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
@@ -31,6 +32,8 @@ final class FakeDiscord {
 			String auth = exchange.getRequestHeaders().getFirst("Authorization");
 			if ("Bearer good-token".equals(auth)) {
 				respond(exchange, 200, "{\"id\":\"" + USER_ID + "\",\"username\":\"tester\"}");
+			} else if (auth != null && auth.matches("Bearer player-\\d+")) {
+				respond(exchange, 200, "{\"id\":\"" + auth.substring("Bearer player-".length()) + "\"}");
 			} else if ("Bearer broken-token".equals(auth)) {
 				respond(exchange, 500, "{}");
 			} else {
@@ -40,7 +43,7 @@ final class FakeDiscord {
 		server.start();
 	}
 
-	String baseUrl() {
+	public String baseUrl() {
 		return "http://localhost:" + server.getAddress().getPort();
 	}
 

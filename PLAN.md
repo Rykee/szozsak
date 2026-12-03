@@ -111,8 +111,7 @@ create table attempt (
   puzzle_date      date     not null references daily_puzzle(puzzle_date),
   discord_user_id  bigint   not null,
   attempt_no       smallint not null check (attempt_no between 1 and 6),
-  letters          text[]   not null,
-  marks            text     not null,                  -- e.g. 'GYBBG'
+  letters          text     not null,                  -- 'k|a|p|t|a'; marks are recomputed, not stored
   created_at       timestamptz not null default now(),
   primary key (puzzle_date, discord_user_id, attempt_no)
 );
@@ -131,14 +130,15 @@ The caller sends `Authorization: Bearer <discord access token>`.
 | Method and path | Body | Response |
 |---|---|---|
 | `POST /api/auth/token` | `{ "code": "..." }` | `{ "access_token": "..." }`. Exchanges the Activity's OAuth2 code with Discord. This call needs no bearer token. |
-| `GET /api/puzzle/today` | | `{ puzzleNumber, maxAttempts: 6, attempts: [{ letters, marks }], status, answer? }`. The client uses this to restore a game in progress. `answer` is present only when status is WON or LOST. |
-| `POST /api/puzzle/today/attempts` | `{ "puzzleNumber": 42, "letters": ["h","a","r","a","p"] }` | `{ attemptNumber, letters, marks, status, attemptsLeft, answer? }` |
+| `GET /api/puzzle/today` | | `{ puzzleNumber, wordLength: 5, maxAttempts: 6, status, attemptsLeft, attempts: [{ letters, marks }], answer }`. The client uses this to restore a game in progress. `answer` is `null` until status is WON or LOST. |
+| `POST /api/puzzle/today/attempts` | `{ "puzzleNumber": 42, "letters": ["h","a","r","a","p"] }` | The same game state as `GET /api/puzzle/today`, with the new attempt last. |
 
 Attempt errors. None of them use up an attempt.
-- 400 `INVALID_LETTERS`: the request has a wrong length or a string that is not a Hungarian letter.
+- 422 `INVALID_WORD`: the request has a wrong length or a string that is not a Hungarian letter.
 - 422 `NOT_IN_WORD_LIST`: the guess is not in the dictionary.
 - 409 `GAME_OVER`: the player already won or used all six attempts.
 - 409 `PUZZLE_EXPIRED`: `puzzleNumber` is not today's puzzle. This stops a guess typed at 23:59:59 from being scored against the next day's word.
+- 409 `ATTEMPT_CONFLICT`: another guess from the same player was stored at the same moment. The client reloads the game.
 
 ### Admin API
 
@@ -227,8 +227,8 @@ Every live check runs against the real running service in its own worktree, with
 
 ### PR5: Attempts and game state
 - [ ] Depends on: PR3, PR4.
-- [ ] Files: `V3__attempt.sql`, `backend/.../game/**`, `ApiErrorHandler.java`, tests.
-- [ ] Change: `GET /api/puzzle/today` and `POST /api/puzzle/today/attempts`, with all error codes from the API section. The handler parses the request into `Word`, loads the `Game`, calls `play`, and inserts the attempt in one transaction.
+- [ ] Files: `V3__attempt.sql`, `backend/.../game/**`, `ApiErrorHandler.java`, `Word.ofLetters`, `PuzzleService` (read before pick), tests.
+- [ ] Change: `GET /api/puzzle/today` and `POST /api/puzzle/today/attempts`, with all error codes from the API section. The handler parses the request into `Word`, replays the stored guesses into a `Game`, calls `play`, and inserts the attempt. The primary key turns a concurrent duplicate into 409 `ATTEMPT_CONFLICT`.
 - [ ] Result: a player can play today's puzzle to WON or LOST, and reopening restores the game.
 - [ ] Unit: a full game ends in WON and returns the answer. Six misses end in LOST. A seventh attempt returns 409 `GAME_OVER`. A stale `puzzleNumber` returns 409 `PUZZLE_EXPIRED`. Words outside the dictionary and bad letters do not use up an attempt. Two concurrent submits of attempt 3 give one 200 and one 409.
 - [ ] Live: with a real token from PR4 and the answer set through the admin API to `torna`, curl `aorta` and get `GREY GREEN GREEN YELLOW GREEN`. Curl `torna` and get WON with the answer. One more attempt returns 409.

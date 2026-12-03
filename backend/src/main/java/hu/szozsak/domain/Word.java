@@ -16,6 +16,12 @@ public record Word(List<Letter> letters) {
 		}
 	}
 
+	/** Builds a word from one string per letter, such as ["a", "sz", "sz", "o", "ny"]. */
+	public static Word ofLetters(List<String> letters) {
+		return new Word(letters.stream().map(text -> Letter.fromText(Tokenizer.normalize(text))
+				.orElseThrow(() -> new InvalidWordException("Nem magyar betű: '" + text + "'."))).toList());
+	}
+
 	/** Parses text such as "asszony" or "pác|só". */
 	public static Word parse(String raw) {
 		return new Word(Tokenizer.tokenize(raw));

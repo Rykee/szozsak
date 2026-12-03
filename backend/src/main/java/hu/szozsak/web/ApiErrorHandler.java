@@ -2,7 +2,11 @@ package hu.szozsak.web;
 
 import hu.szozsak.discord.DiscordUnavailableException;
 import hu.szozsak.discord.InvalidCodeException;
+import hu.szozsak.domain.GameOverException;
 import hu.szozsak.domain.InvalidWordException;
+import hu.szozsak.game.AttemptConflictException;
+import hu.szozsak.game.NotInWordListException;
+import hu.szozsak.game.PuzzleExpiredException;
 import hu.szozsak.puzzle.NoAnswerWordsException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -34,5 +38,29 @@ class ApiErrorHandler {
 	@ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
 	ApiError discordUnavailable(DiscordUnavailableException e) {
 		return new ApiError("DISCORD_UNAVAILABLE", e.getMessage());
+	}
+
+	@ExceptionHandler(NotInWordListException.class)
+	@ResponseStatus(HttpStatus.UNPROCESSABLE_CONTENT)
+	ApiError notInWordList(NotInWordListException e) {
+		return new ApiError("NOT_IN_WORD_LIST", e.getMessage());
+	}
+
+	@ExceptionHandler(GameOverException.class)
+	@ResponseStatus(HttpStatus.CONFLICT)
+	ApiError gameOver(GameOverException e) {
+		return new ApiError("GAME_OVER", "A mai játéknak vége.");
+	}
+
+	@ExceptionHandler(PuzzleExpiredException.class)
+	@ResponseStatus(HttpStatus.CONFLICT)
+	ApiError puzzleExpired(PuzzleExpiredException e) {
+		return new ApiError("PUZZLE_EXPIRED", e.getMessage());
+	}
+
+	@ExceptionHandler(AttemptConflictException.class)
+	@ResponseStatus(HttpStatus.CONFLICT)
+	ApiError attemptConflict(AttemptConflictException e) {
+		return new ApiError("ATTEMPT_CONFLICT", e.getMessage());
 	}
 }
