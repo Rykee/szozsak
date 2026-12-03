@@ -1,5 +1,6 @@
 import { type GameView, parseGameView, parseStats, type Stats } from "./game";
-import { type MatchView, parseMatchView } from "./match";
+import { type DailyHistoryItem, type MatchHistoryItem, type Page, parseDailyHistory, parseMatchHistory } from "./history";
+import { type MatchView, type OpenMatch, parseMatchView, parseOpenMatches } from "./match";
 
 /** An error response from the backend, with its code such as GAME_OVER. */
 export class ApiError extends Error {
@@ -41,13 +42,26 @@ export type Backend = {
   today: () => Promise<GameView>;
   submitAttempt: (puzzleNumber: number, letters: readonly string[]) => Promise<GameView>;
   stats: () => Promise<Stats>;
-  /** Creates a match with the caller as its host. */
-  createMatch: () => Promise<MatchView>;
-  /** Joins a match by code. Joining a match you are already in just returns it. */
+  /** Creates a match with the caller as its host, remembering the Discord Activity instance it was made in, if any. */
+  createMatch: (instanceId: string | null) => Promise<MatchView>;
+  /**
+   * Joins a match by code. Joining a match you are already in just returns it. Joining one that has
+   * already started makes you a spectator.
+   */
   joinMatch: (code: string) => Promise<MatchView>;
   startMatch: (code: string) => Promise<MatchView>;
   matchView: (code: string) => Promise<MatchView>;
   submitMatchAttempt: (code: string, letters: readonly string[]) => Promise<MatchView>;
+  /** The open matches of a Discord Activity instance, newest first. */
+  instanceMatches: (instanceId: string) => Promise<OpenMatch[]>;
+  /** Sends one of the reaction emoji to everyone in the match. */
+  react: (code: string, emoji: string) => Promise<MatchView>;
+  /** Starts the follow-up of a finished match, or joins the one somebody already started. Returns the follow-up. */
+  rematch: (code: string) => Promise<MatchView>;
+  /** Finished matches the caller played, newest first. `before` is the last code of the previous page. */
+  matchHistory: (before: string | null) => Promise<Page<MatchHistoryItem>>;
+  /** Past daily puzzles the caller played, newest first. `before` is the last puzzle number of the previous page. */
+  dailyHistory: (before: number | null) => Promise<Page<DailyHistoryItem>>;
 };
 
 /** The backend before login. The screens that show then never call it. */
@@ -62,6 +76,11 @@ export const loggedOut: Backend = (() => {
     startMatch: refuse,
     matchView: refuse,
     submitMatchAttempt: refuse,
+    instanceMatches: refuse,
+    react: refuse,
+    rematch: refuse,
+    matchHistory: refuse,
+    dailyHistory: refuse,
   };
 })();
 
@@ -82,10 +101,15 @@ export function httpBackend(accessToken: string): Backend {
     today: async () => parseGameView(await get("/api/puzzle/today")),
     submitAttempt: async (puzzleNumber, letters) => parseGameView(await post("/api/puzzle/today/attempts", { puzzleNumber, letters })),
     stats: async () => parseStats(await get("/api/stats")),
-    createMatch: async () => parseMatchView(await post("/api/matches")),
+    createMatch: async (instanceId) => parseMatchView(await post("/api/matches", instanceId === null ? undefined : { instanceId })),
     joinMatch: async (code) => parseMatchView(await post(matchPath(code, "/players"))),
     startMatch: async (code) => parseMatchView(await post(matchPath(code, "/start"))),
     matchView: async (code) => parseMatchView(await get(matchPath(code))),
     submitMatchAttempt: async (code, letters) => parseMatchView(await post(matchPath(code, "/attempts"), { letters })),
+    instanceMatches: async (instanceId) => parseOpenMatches(await get(`/api/matches?instance=${encodeURIComponent(instanceId)}`)),
+    react: async (code, emoji) => parseMatchView(await post(matchPath(code, "/reactions"), { emoji })),
+    rematch: async (code) => parseMatchView(await post(matchPath(code, "/rematch"))),
+    matchHistory: async (before) => parseMatchHistory(await get(`/api/matches/history?before=${encodeURIComponent(before ?? "")}`)),
+    dailyHistory: async (before) => parseDailyHistory(await get(`/api/puzzle/history?before=${before ?? ""}`)),
   };
 }
