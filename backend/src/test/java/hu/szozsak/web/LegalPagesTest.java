@@ -29,7 +29,13 @@ class LegalPagesTest {
 	@Test
 	void servesThePrivacyPolicyWithoutLogin() {
 		assertThat(mvc.get().uri("/api/legal/privacy")).hasStatusOk()
-				.bodyText().contains("Adatkezelési tájékoztató", "Privacy Policy", "10 perc", "10 minutes", "NAIH");
+				.bodyText().contains("Adatkezelési tájékoztató", "Privacy Policy", "bcrypt", "180 nap", "180 days", "NAIH");
+	}
+
+	@Test
+	void servesHowToDeleteAnAccountWithoutLogin() {
+		assertThat(mvc.get().uri("/api/legal/delete")).hasStatusOk()
+				.bodyText().contains("Fiók törlése", "Deleting your account", "szozsak@example.com &lt;test&gt;");
 	}
 
 	@Test

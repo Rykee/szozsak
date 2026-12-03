@@ -2,7 +2,7 @@ package hu.szozsak.match;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
-import hu.szozsak.domain.DiscordUserId;
+import hu.szozsak.domain.PlayerId;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -16,7 +16,7 @@ import org.springframework.stereotype.Component;
 @Component
 class MatchDrafts {
 
-	private record Key(MatchCode match, DiscordUserId player) {
+	private record Key(MatchCode match, PlayerId player) {
 	}
 
 	private record Draft(List<String> letters, int attempt) {
@@ -27,12 +27,12 @@ class MatchDrafts {
 	private final Cache<Key, Draft> drafts = Caffeine.newBuilder().expireAfterWrite(KEPT).maximumSize(10_000).build();
 
 	/** Remembers the letters typed for the given attempt, numbered from 0. */
-	void put(MatchCode match, DiscordUserId player, int attempt, List<String> letters) {
+	void put(MatchCode match, PlayerId player, int attempt, List<String> letters) {
 		drafts.put(new Key(match, player), new Draft(List.copyOf(letters), attempt));
 	}
 
 	/** The letters typed for the given attempt, numbered from 0, or empty when none are. */
-	Optional<List<String>> get(MatchCode match, DiscordUserId player, int attempt) {
+	Optional<List<String>> get(MatchCode match, PlayerId player, int attempt) {
 		return Optional.ofNullable(drafts.getIfPresent(new Key(match, player)))
 				.filter(draft -> draft.attempt() == attempt && !draft.letters().isEmpty())
 				.map(Draft::letters);

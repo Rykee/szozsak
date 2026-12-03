@@ -1,10 +1,9 @@
 package hu.szozsak.game;
 
-import hu.szozsak.domain.DiscordUser;
+import hu.szozsak.domain.Player;
 import hu.szozsak.domain.Game;
 import hu.szozsak.domain.GameStatus;
 import hu.szozsak.domain.Word;
-import hu.szozsak.player.Players;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.time.LocalDate;
@@ -35,22 +34,18 @@ class GameController {
 	}
 
 	private final GameService games;
-	private final Players players;
 
-	GameController(GameService games, Players players) {
+	GameController(GameService games) {
 		this.games = games;
-		this.players = players;
 	}
 
-	/** Opening the daily puzzle is where a daily player's name is learned, for the leaderboard. */
 	@GetMapping("/api/puzzle/today")
-	GameView today(@AuthenticationPrincipal DiscordUser user) {
-		players.remember(user);
+	GameView today(@AuthenticationPrincipal Player user) {
 		return view(games.today(user.id()));
 	}
 
 	@GetMapping("/api/puzzle/history")
-	HistoryView history(@AuthenticationPrincipal DiscordUser user, @RequestParam(required = false) Integer before) {
+	HistoryView history(@AuthenticationPrincipal Player user, @RequestParam(required = false) Integer before) {
 		GameService.HistoryPage page = games.history(user.id(), before);
 		return new HistoryView(
 				page.items().stream().map(day -> new HistoryDayView(
@@ -63,7 +58,7 @@ class GameController {
 	}
 
 	@PostMapping("/api/puzzle/today/attempts")
-	GameView attempt(@AuthenticationPrincipal DiscordUser user, @Valid @RequestBody AttemptRequest request) {
+	GameView attempt(@AuthenticationPrincipal Player user, @Valid @RequestBody AttemptRequest request) {
 		return view(games.play(user.id(), request.puzzleNumber(), Word.ofLetters(request.letters())));
 	}
 

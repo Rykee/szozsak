@@ -5,8 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.jayway.jsonpath.JsonPath;
 import hu.szozsak.TestcontainersConfiguration;
 import hu.szozsak.discord.FakeDiscord;
-import hu.szozsak.domain.DiscordUser;
-import hu.szozsak.domain.DiscordUserId;
+import hu.szozsak.domain.Player;
+import hu.szozsak.domain.PlayerId;
 import hu.szozsak.domain.Word;
 import hu.szozsak.puzzle.PuzzleCalendar;
 import hu.szozsak.words.WordRepository;
@@ -168,7 +168,7 @@ class MatchApiTest {
 	void aViewShowsAtMostTheLatestFiftyReactions() {
 		String code = startedMatch(1, 2);
 		for (int i = 0; i < 60; i++) {
-			jdbc.sql("insert into match_reaction (match_id, discord_user_id, emoji, created_at) select id, 1, '🔥', :now from match")
+			jdbc.sql("insert into match_reaction (match_id, player_id, emoji, created_at) select id, 1, '🔥', :now from match")
 					.param("now", java.time.OffsetDateTime.ofInstant(CLOCK.instant(), java.time.ZoneOffset.UTC)).update();
 		}
 		MvcTestResult view = get(2, code);
@@ -194,7 +194,7 @@ class MatchApiTest {
 	@Test
 	void concurrentReactionsFromOneMemberLetOnlyOneThrough() throws Exception {
 		String code = startedMatch(1, 2);
-		DiscordUser player = user(1);
+		Player player = user(1);
 		int threads = 8;
 		CountDownLatch start = new CountDownLatch(1);
 		ExecutorService pool = Executors.newFixedThreadPool(threads);
@@ -408,7 +408,7 @@ class MatchApiTest {
 		ExecutorService pool = Executors.newFixedThreadPool(members.length);
 		List<Future<String>> results = new ArrayList<>();
 		for (int member : members) {
-			DiscordUser user = user(member);
+			Player user = user(member);
 			results.add(pool.submit(() -> {
 				start.await();
 				return matches.rematch(user, code).match().code().value();
@@ -560,9 +560,18 @@ class MatchApiTest {
 	}
 
 	@Test
-	void theDisplayNameFallsBackToTheUsername() {
-		MvcTestResult created = mvc.post().uri("/api/matches").header("Authorization", "Bearer good-token").exchange();
-		assertThat(read(created, "$.players[0].name")).isEqualTo("tester");
+	void playersJoinUnderTheirAccountsCurrentName() {
+		try {
+			assertThat(renameTo(7, "Hetes")).hasStatusOk();
+			assertThat(read(post(7, "/api/matches"), "$.players[0].name")).isEqualTo("Hetes");
+		} finally {
+			renameTo(7, "Player 7");
+		}
+	}
+
+	private MvcTestResult renameTo(int player, String name) {
+		return mvc.patch().uri("/api/me").header("Authorization", "Bearer player-" + player)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"name\": \"%s\"}".formatted(name)).exchange();
 	}
 
 	@Test
@@ -604,7 +613,7 @@ class MatchApiTest {
 		ExecutorService pool = Executors.newFixedThreadPool(threads);
 		List<Future<String>> results = new ArrayList<>();
 		for (int i = 0; i < threads; i++) {
-			DiscordUser user = user(10 + i);
+			Player user = user(10 + i);
 			results.add(pool.submit(() -> {
 				start.await();
 				try {
@@ -911,7 +920,7 @@ class MatchApiTest {
 	@Test
 	void concurrentSubmitsNeverExceedSixAttempts() throws Exception {
 		String code = startedMatch(1, 2);
-		DiscordUser player = user(1);
+		Player player = user(1);
 		int threads = 12;
 		CountDownLatch start = new CountDownLatch(1);
 		ExecutorService pool = Executors.newFixedThreadPool(threads);
@@ -938,7 +947,7 @@ class MatchApiTest {
 			}
 		}
 		pool.shutdown();
-		List<Integer> numbers = jdbc.sql("select attempt_no from match_attempt where discord_user_id = 1 order by attempt_no")
+		List<Integer> numbers = jdbc.sql("select attempt_no from match_attempt where player_id = 1 order by attempt_no")
 				.query(Integer.class).list();
 		assertThat(numbers).hasSize(ok).hasSizeLessThanOrEqualTo(6);
 		for (int i = 0; i < numbers.size(); i++) {
@@ -1112,8 +1121,8 @@ class MatchApiTest {
 		return code;
 	}
 
-	private static DiscordUser user(int n) {
-		return new DiscordUser(new DiscordUserId(n), "Player " + n);
+	private static Player user(int n) {
+		return new Player(new PlayerId(n), "Player " + n);
 	}
 
 	private static String code(MvcTestResult result) {

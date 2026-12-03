@@ -1,6 +1,6 @@
 package hu.szozsak.game;
 
-import hu.szozsak.domain.DiscordUser;
+import hu.szozsak.domain.Player;
 import hu.szozsak.domain.PlayerStats;
 import hu.szozsak.leaderboard.Standings;
 import hu.szozsak.puzzle.PuzzleCalendar;
@@ -25,14 +25,14 @@ class StatsController {
 	}
 
 	@GetMapping("/api/stats")
-	StatsView stats(@AuthenticationPrincipal DiscordUser user) {
+	StatsView stats(@AuthenticationPrincipal Player user) {
 		PlayerStats stats = PlayerStats.of(
 				results.of(user.id()).stream().map(DailyResults.PlayerDay::result).toList(), calendar.today());
 		return new StatsView(stats.played(), stats.wins(), stats.winRate(), stats.currentStreak(), stats.longestStreak());
 	}
 
 	@GetMapping("/api/leaderboard/daily")
-	Standings<DailyLeaderboard.Entry> leaderboard(@AuthenticationPrincipal DiscordUser user) {
+	Standings<DailyLeaderboard.Entry> leaderboard(@AuthenticationPrincipal Player user) {
 		return leaderboard.standings(user.id());
 	}
 }

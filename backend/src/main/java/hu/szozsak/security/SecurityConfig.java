@@ -1,6 +1,6 @@
 package hu.szozsak.security;
 
-import hu.szozsak.discord.DiscordClient;
+import hu.szozsak.account.Sessions;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -21,7 +21,7 @@ public class SecurityConfig {
 	private static final Logger log = LoggerFactory.getLogger(SecurityConfig.class);
 
 	@Bean
-	SecurityFilterChain securityFilterChain(HttpSecurity http, @Value("${szozsak.admin-key:}") String adminKey, DiscordClient discord)
+	SecurityFilterChain securityFilterChain(HttpSecurity http, @Value("${szozsak.admin-key:}") String adminKey, Sessions sessions)
 			throws Exception {
 		if (adminKey.isBlank()) {
 			log.warn("szozsak.admin-key is not set. The admin API rejects every request.");
@@ -30,19 +30,19 @@ public class SecurityConfig {
 				.csrf(csrf -> csrf.disable())
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.addFilterBefore(new AdminKeyFilter(adminKey), UsernamePasswordAuthenticationFilter.class)
-				.addFilterBefore(new BearerTokenFilter(discord), UsernamePasswordAuthenticationFilter.class)
+				.addFilterBefore(new BearerTokenFilter(sessions), UsernamePasswordAuthenticationFilter.class)
 				.exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
 				.authorizeHttpRequests(auth -> auth
 						.requestMatchers("/actuator/health").permitAll()
 						.requestMatchers("/api/admin/**").hasRole("ADMIN")
-						.requestMatchers("/api/auth/token", "/api/legal/*").permitAll()
+						.requestMatchers("/api/auth/**", "/api/legal/*").permitAll()
 						.requestMatchers("/api/me", "/api/puzzle/**", "/api/stats", "/api/matches/**", "/api/leaderboard/*").hasRole("PLAYER")
 						.requestMatchers("/error").permitAll()
 						.anyRequest().denyAll())
 				.build();
 	}
 
-	/** No username/password users exist. This stops Spring Boot from generating a default one. */
+	/** Players sign in through Sessions, not Spring's user store. This stops Spring Boot from generating a default user. */
 	@Bean
 	UserDetailsService noPasswordUsers() {
 		return new InMemoryUserDetailsManager();

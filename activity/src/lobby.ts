@@ -7,8 +7,10 @@ export type LobbyState = {
   starting: boolean;
   /** A message under the button, such as why starting failed. */
   error: string;
+  /** What the last invite said, such as that its link was copied. */
+  note: string;
   onStart: () => void;
-  /** Opens Discord's invite dialog, or null where there is none. */
+  /** Invites others: Discord's invite dialog or a link to share. Null where there is no way. */
   onInvite: (() => void) | null;
 };
 
@@ -45,6 +47,7 @@ export function renderLobby(view: LobbyView, state: LobbyState): HTMLElement {
   }
   if (actions.childElementCount > 0) lobby.append(actions);
   if (!view.youAreHost) lobby.append(el("p", "lobby-waiting", "Várakozás a házigazdára…"));
+  if (state.note !== "") lobby.append(el("p", "lobby-note", state.note));
   const error = el("p", "form-error", state.error);
   error.setAttribute("role", "alert");
   lobby.append(error);

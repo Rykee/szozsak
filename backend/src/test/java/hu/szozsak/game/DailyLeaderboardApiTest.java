@@ -62,7 +62,7 @@ class DailyLeaderboardApiTest {
 
 	@BeforeEach
 	void todaysAnswerIsTornaAndEarlierDaysKapta() {
-		jdbc.sql("truncate word, daily_puzzle, attempt, player restart identity cascade").update();
+		jdbc.sql("truncate word, daily_puzzle, attempt restart identity cascade").update();
 		words.put(Word.parse("torna"), true, null);
 		for (String word : List.of("kapta", "aorta", "darab", "alapa", "harap")) {
 			words.put(Word.parse(word), word.equals("kapta"), null);
@@ -76,9 +76,6 @@ class DailyLeaderboardApiTest {
 
 	@Test
 	void moreWinsRankFirstThenFewerGuessesPerWin() {
-		for (int player = 1; player <= 3; player++) {
-			assertThat(openToday(player)).hasStatusOk();
-		}
 		wins(1, 1, 2);
 		wins(1, 2, 3);
 		wins(2, 1, 1);
@@ -93,14 +90,13 @@ class DailyLeaderboardApiTest {
 				  {"place": 1, "name": "Player 3", "you": false, "wins": 3, "played": 3, "averageAttempts": 4.0, "currentStreak": 3},
 				  {"place": 2, "name": "Player 1", "you": false, "wins": 2, "played": 2, "averageAttempts": 2.5, "currentStreak": 2},
 				  {"place": 2, "name": "Player 2", "you": true, "wins": 2, "played": 2, "averageAttempts": 2.5, "currentStreak": 1},
-				  {"place": 4, "name": "Játékos", "you": false, "wins": 0, "played": 1, "averageAttempts": null, "currentStreak": 0}],
+				  {"place": 4, "name": "Player 4", "you": false, "wins": 0, "played": 1, "averageAttempts": null, "currentStreak": 0}],
 				 "you": null}
 				""");
 	}
 
 	@Test
 	void todayCountsOnlyOnceItIsDecided() {
-		openToday(1);
 		assertThat(guess(1, "k", "a", "p", "t", "a")).hasStatusOk();
 		assertThat(read(leaderboard(1), "$.entries")).isEqualTo(List.of());
 
@@ -148,13 +144,9 @@ class DailyLeaderboardApiTest {
 
 	private void attempts(int player, LocalDate date, String... guesses) {
 		for (int i = 0; i < guesses.length; i++) {
-			jdbc.sql("insert into attempt (puzzle_date, discord_user_id, attempt_no, letters) values (:date, :player, :no, :letters)")
+			jdbc.sql("insert into attempt (puzzle_date, player_id, attempt_no, letters) values (:date, :player, :no, :letters)")
 					.param("date", date).param("player", player).param("no", i + 1).param("letters", guesses[i]).update();
 		}
-	}
-
-	private MvcTestResult openToday(int player) {
-		return mvc.get().uri("/api/puzzle/today").header("Authorization", "Bearer player-" + player).exchange();
 	}
 
 	private MvcTestResult guess(int player, String... letters) {

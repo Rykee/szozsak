@@ -1,3 +1,4 @@
+import { type AuthApi, type Me, parseMe, parseProviders, parseSignedIn } from "./account";
 import { type GameView, parseGameView, parseStats, type Stats } from "./game";
 import { type DailyHistoryItem, type MatchHistoryItem, type Page, parseDailyHistory, parseMatchHistory } from "./history";
 import { type DailyEntry, type MatchEntry, parseDailyStandings, parseMatchStandings, type Standings } from "./leaderboard";
@@ -25,18 +26,24 @@ async function request(path: string, init: RequestInit): Promise<unknown> {
   return body;
 }
 
-/** Exchanges the Embedded App SDK's authorization code for a Discord access token. */
-export async function exchangeCode(code: string): Promise<string> {
-  const body = await request("/api/auth/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code }),
-  });
-  if (typeof body === "object" && body !== null && "access_token" in body && typeof body.access_token === "string") {
-    return body.access_token;
-  }
-  throw new ApiError(502, "BAD_TOKEN_RESPONSE", "A szerver nem adott hozzáférési tokent.");
+function postJson(path: string, body: unknown, session: string | null): Promise<unknown> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (session !== null) headers.Authorization = `Bearer ${session}`;
+  return request(path, { method: "POST", headers, body: JSON.stringify(body) });
 }
+
+/** The server's sign-in calls. */
+export const httpAuth: AuthApi = {
+  providers: async () => parseProviders(await request("/api/auth/providers", {})),
+  guest: async () => parseSignedIn(await postJson("/api/auth/guest", {}, null)),
+  external: async (provider, code, redirectUri, session) =>
+    parseSignedIn(await postJson(`/api/auth/${provider.toLowerCase()}`, redirectUri === null ? { code } : { code, redirectUri }, session)),
+  register: async (username, password, session) => parseSignedIn(await postJson("/api/auth/register", { username, password }, session)),
+  logIn: async (username, password) => parseSignedIn(await postJson("/api/auth/login", { username, password }, null)),
+  logOut: async (session) => {
+    await postJson("/api/auth/logout", {}, session);
+  },
+};
 
 /** Everything the screens ask of the server, with the caller's access token already applied. */
 export type Backend = {
@@ -67,6 +74,13 @@ export type Backend = {
   dailyHistory: (before: number | null) => Promise<Page<DailyHistoryItem>>;
   dailyLeaderboard: () => Promise<Standings<DailyEntry>>;
   matchLeaderboard: () => Promise<Standings<MatchEntry>>;
+  me: () => Promise<Me>;
+  rename: (name: string) => Promise<Me>;
+  deleteAccount: () => Promise<void>;
+  /** Adds a username and password to this account, or makes the account if this one is gone. Returns a new session. */
+  register: (username: string, password: string) => Promise<string>;
+  /** Signs in to the account with this username. Returns its session, which replaces this one. */
+  logIn: (username: string, password: string) => Promise<string>;
 };
 
 /** The backend before login. The screens that show then never call it. */
@@ -89,6 +103,11 @@ export const loggedOut: Backend = (() => {
     dailyHistory: refuse,
     dailyLeaderboard: refuse,
     matchLeaderboard: refuse,
+    me: refuse,
+    rename: refuse,
+    deleteAccount: refuse,
+    register: refuse,
+    logIn: refuse,
   };
 })();
 
@@ -96,11 +115,23 @@ function matchPath(code: string, rest = ""): string {
   return `/api/matches/${encodeURIComponent(code)}${rest}`;
 }
 
-export function httpBackend(accessToken: string): Backend {
-  const authorization = { Authorization: `Bearer ${accessToken}` };
-  const get = (path: string) => request(path, { headers: authorization });
-  const send = (method: "POST" | "PUT", path: string, body?: unknown) =>
-    request(path, {
+/**
+ * The backend for one session. `onSignedOut` runs when the server no longer knows the session, for example
+ * after the account was deleted on another device.
+ */
+export function httpBackend(session: string, onSignedOut: () => void = () => undefined): Backend {
+  const authorization = { Authorization: `Bearer ${session}` };
+  const signedIn = async (path: string, init: RequestInit): Promise<unknown> => {
+    try {
+      return await request(path, init);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) onSignedOut();
+      throw error;
+    }
+  };
+  const get = (path: string) => signedIn(path, { headers: authorization });
+  const send = (method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown) =>
+    signedIn(path, {
       method,
       headers: body === undefined ? authorization : { ...authorization, "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -125,5 +156,12 @@ export function httpBackend(accessToken: string): Backend {
     dailyHistory: async (before) => parseDailyHistory(await get(`/api/puzzle/history?before=${before ?? ""}`)),
     dailyLeaderboard: async () => parseDailyStandings(await get("/api/leaderboard/daily")),
     matchLeaderboard: async () => parseMatchStandings(await get("/api/leaderboard/matches")),
+    me: async () => parseMe(await get("/api/me")),
+    rename: async (name) => parseMe(await send("PATCH", "/api/me", { name })),
+    deleteAccount: async () => {
+      await send("DELETE", "/api/me");
+    },
+    register: async (username, password) => (await httpAuth.register(username, password, session)).session,
+    logIn: async (username, password) => (await httpAuth.logIn(username, password)).session,
   };
 }

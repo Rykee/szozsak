@@ -2,9 +2,9 @@ package hu.szozsak.match;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
-import hu.szozsak.domain.DiscordUserId;
+import hu.szozsak.domain.PlayerId;
 import hu.szozsak.leaderboard.Standings;
-import hu.szozsak.player.Players;
+import hu.szozsak.account.Accounts;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Comparator;
@@ -25,10 +25,10 @@ class MatchLeaderboard {
 	record Entry(int place, String name, boolean you, int wins, int played) {
 	}
 
-	private record Result(DiscordUserId player, boolean won) {
+	private record Result(PlayerId player, boolean won) {
 	}
 
-	private record Row(DiscordUserId player, String name, int wins, int played) {
+	private record Row(PlayerId player, String name, int wins, int played) {
 	}
 
 	static final int MIN_PLAYERS = 2;
@@ -36,22 +36,22 @@ class MatchLeaderboard {
 	private static final Comparator<Row> ORDER = Comparator.comparingInt(Row::wins).reversed()
 			.thenComparingInt(Row::played)
 			.thenComparing(Row::name, String.CASE_INSENSITIVE_ORDER)
-			.thenComparingLong(row -> row.player().snowflake());
+			.thenComparingLong(row -> row.player().value());
 
 	private final JdbcClient jdbc;
 	private final MatchService matches;
-	private final Players players;
+	private final Accounts accounts;
 	private final Clock clock;
 	private final Cache<MatchCode, List<Result>> finished = Caffeine.newBuilder().maximumSize(100_000).build();
 
-	MatchLeaderboard(JdbcClient jdbc, MatchService matches, Players players, Clock clock) {
+	MatchLeaderboard(JdbcClient jdbc, MatchService matches, Accounts accounts, Clock clock) {
 		this.jdbc = jdbc;
 		this.matches = matches;
-		this.players = players;
+		this.accounts = accounts;
 		this.clock = clock;
 	}
 
-	Standings<Entry> standings(DiscordUserId caller) {
+	Standings<Entry> standings(PlayerId caller) {
 		Instant now = clock.instant();
 		List<MatchCode> started = jdbc.sql("""
 				select m.code from match m
@@ -61,8 +61,8 @@ class MatchLeaderboard {
 				.param("min", MIN_PLAYERS)
 				.query((rs, row) -> new MatchCode(rs.getString("code")))
 				.list();
-		var wins = new HashMap<DiscordUserId, Integer>();
-		var played = new HashMap<DiscordUserId, Integer>();
+		var wins = new HashMap<PlayerId, Integer>();
+		var played = new HashMap<PlayerId, Integer>();
 		for (MatchCode code : started) {
 			List<Result> results = finished.getIfPresent(code);
 			if (results == null) {
@@ -80,9 +80,10 @@ class MatchLeaderboard {
 				wins.merge(result.player(), result.won() ? 1 : 0, Integer::sum);
 			}
 		}
-		Map<DiscordUserId, String> names = players.names(played.keySet());
+		Map<PlayerId, String> names = accounts.names(played.keySet());
 		List<Row> rows = played.keySet().stream()
-				.map(player -> new Row(player, names.getOrDefault(player, Players.UNKNOWN_NAME), wins.get(player), played.get(player)))
+				.filter(names::containsKey)
+				.map(player -> new Row(player, names.get(player), wins.get(player), played.get(player)))
 				.sorted(ORDER)
 				.toList();
 		return Standings.of(rows,

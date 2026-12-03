@@ -1,6 +1,6 @@
 package hu.szozsak.match;
 
-import hu.szozsak.domain.DiscordUserId;
+import hu.szozsak.domain.PlayerId;
 import hu.szozsak.domain.Game;
 import hu.szozsak.domain.GameStatus;
 import hu.szozsak.domain.Word;
@@ -18,15 +18,15 @@ import java.util.stream.Stream;
  * watch, both in join order. The status and the ranking are derived from the entries, the start and
  * the clock, never stored.
  */
-public record Match(MatchCode code, Word answer, DiscordUserId host, Instant startedAt, Duration timeLimit,
+public record Match(MatchCode code, Word answer, PlayerId host, Instant startedAt, Duration timeLimit,
 		List<Entry> entries, List<Spectator> spectators) {
 
 	/** Someone who joined after the start to watch. Spectators do not play and are not ranked. */
-	public record Spectator(DiscordUserId id, String displayName) {
+	public record Spectator(PlayerId id, String displayName) {
 	}
 
 	/** One player's board, with the time of each attempt. */
-	public record Entry(DiscordUserId id, String displayName, Game game, List<Instant> attemptTimes) {
+	public record Entry(PlayerId id, String displayName, Game game, List<Instant> attemptTimes) {
 
 		public Entry {
 			attemptTimes = List.copyOf(attemptTimes);
@@ -91,11 +91,11 @@ public record Match(MatchCode code, Word answer, DiscordUserId host, Instant sta
 		};
 	}
 
-	public Optional<Entry> entry(DiscordUserId player) {
+	public Optional<Entry> entry(PlayerId player) {
 		return entries.stream().filter(entry -> entry.id().equals(player)).findFirst();
 	}
 
-	public Optional<MatchRole> roleOf(DiscordUserId member) {
+	public Optional<MatchRole> roleOf(PlayerId member) {
 		if (entry(member).isPresent()) {
 			return Optional.of(MatchRole.PLAYER);
 		}
@@ -109,7 +109,7 @@ public record Match(MatchCode code, Word answer, DiscordUserId host, Instant sta
 	 * letter and the answer a view shows. A player still playing sees colors only. A player whose game
 	 * is over, a spectator, and every member once the match is finished see all. A stranger sees nothing.
 	 */
-	public boolean seesAll(DiscordUserId member, Instant now) {
+	public boolean seesAll(PlayerId member, Instant now) {
 		Optional<MatchRole> role = roleOf(member);
 		if (role.isEmpty()) {
 			return false;

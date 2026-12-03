@@ -32,8 +32,8 @@ export type MatchHooks = {
   onHome: () => void;
   /** Moves on to another match, such as the follow-up. */
   onEnter: (view: MatchView) => void;
-  /** Opens Discord's invite dialog, or null where there is none. */
-  invite: (() => Promise<void>) | null;
+  /** Invites others to this match. Resolves to what to tell the player, or null. Null where there is no way. */
+  invite: (() => Promise<string | null>) | null;
 };
 
 export const POLL_MS = 2000;
@@ -89,7 +89,18 @@ export function startMatch(root: HTMLElement, clock: HTMLElement, initial: Match
   const floats = createFloats(signal);
   root.replaceChildren(stage, bar.element, floats.element);
   const { invite } = hooks;
-  const onInvite = invite === null ? null : () => void invite().catch(() => undefined);
+  let lobbyNote = "";
+  const onInvite =
+    invite === null
+      ? null
+      : () =>
+          void invite().then(
+            (message) => {
+              lobbyNote = message ?? "";
+              if (view.status === "LOBBY") redraw();
+            },
+            () => undefined,
+          );
   const sendDraft = createDraftSender(services.draft, signal);
 
   function later(ms: number, action: () => void): void {
@@ -116,6 +127,7 @@ export function startMatch(root: HTMLElement, clock: HTMLElement, initial: Match
       renderLobby(next, {
         starting,
         error: lobbyError,
+        note: lobbyNote,
         onInvite,
         onStart: () => {
           starting = true;

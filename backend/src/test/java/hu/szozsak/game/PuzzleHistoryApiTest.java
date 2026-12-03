@@ -196,7 +196,7 @@ class PuzzleHistoryApiTest {
 
 	private void attempts(int player, LocalDate date, String... guesses) {
 		for (int i = 0; i < guesses.length; i++) {
-			jdbc.sql("insert into attempt (puzzle_date, discord_user_id, attempt_no, letters) values (:date, :player, :no, :letters)")
+			jdbc.sql("insert into attempt (puzzle_date, player_id, attempt_no, letters) values (:date, :player, :no, :letters)")
 					.param("date", date).param("player", player).param("no", i + 1).param("letters", guesses[i]).update();
 		}
 	}

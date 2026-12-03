@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import hu.szozsak.TestcontainersConfiguration;
 import hu.szozsak.discord.FakeDiscord;
-import hu.szozsak.domain.DiscordUserId;
+import hu.szozsak.domain.PlayerId;
 import hu.szozsak.domain.Word;
 import hu.szozsak.puzzle.PuzzleCalendar;
 import hu.szozsak.words.WordRepository;
@@ -182,7 +182,7 @@ class GameApiTest {
 
 	@Test
 	void concurrentGuessesNeverExceedSixAttempts() throws Exception {
-		DiscordUserId player = new DiscordUserId(7);
+		PlayerId player = new PlayerId(7);
 		int threads = 12;
 		CountDownLatch start = new CountDownLatch(1);
 		ExecutorService pool = Executors.newFixedThreadPool(threads);
@@ -209,7 +209,7 @@ class GameApiTest {
 			}
 		}
 		pool.shutdown();
-		List<Integer> numbers = jdbc.sql("select attempt_no from attempt where discord_user_id = 7 order by attempt_no")
+		List<Integer> numbers = jdbc.sql("select attempt_no from attempt where player_id = 7 order by attempt_no")
 				.query(Integer.class).list();
 		assertThat(numbers).hasSize(ok).hasSizeLessThanOrEqualTo(6);
 		for (int i = 0; i < numbers.size(); i++) {

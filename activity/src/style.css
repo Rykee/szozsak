@@ -621,3 +621,55 @@ body[data-egg="havas"] .tile { box-shadow: inset 0 0.22rem 0 rgb(240 248 255 / 0
   .egg-steam, .egg-flame, .flake { animation: none; }
   .snowfall { display: none; }
 }
+
+/* Who is signed in, under the home screen's buttons. */
+.home-who { margin: 0.4rem 0 0; color: var(--muted); font-size: 0.85rem; }
+.link-button { padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.lobby-note { margin: 0; color: var(--green); font-weight: 700; }
+/* A short message on a header button, such as that the invite link was copied. */
+.icon-button { position: relative; }
+.icon-button[data-flash]::after {
+  content: attr(data-flash);
+  position: absolute;
+  top: calc(100% + 0.3rem);
+  right: 0;
+  z-index: 10;
+  padding: 0.3rem 0.6rem;
+  border-radius: 0.4rem;
+  background: #2c3631;
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* The account screen. */
+.account { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; width: min(100%, 24rem); margin: 0 auto; padding-top: 0.5rem; text-align: left; }
+.account .history-heading { text-align: center; }
+.account-body { display: grid; gap: 1rem; }
+.account-status, .account-notice { margin: 0; color: var(--muted); line-height: 1.4; }
+.account-notice { padding: 0.6rem 0.8rem; border-radius: 0.5rem; background: #2c3631; color: var(--text); }
+.account-section { display: grid; gap: 0.5rem; padding-top: 0.6rem; border-top: 1px solid var(--tile-border); }
+.account-subheading { margin: 0; font-size: 1rem; }
+.account-note { margin: 0; color: var(--muted); font-size: 0.85rem; line-height: 1.4; }
+.account-form { display: grid; gap: 0.5rem; }
+.account-field { display: grid; gap: 0.2rem; }
+.account-label { color: var(--muted); font-size: 0.8rem; font-weight: 700; }
+.account-input {
+  height: 2.6rem;
+  padding: 0 0.7rem;
+  border: 2px solid var(--tile-border);
+  border-radius: 0.4rem;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+.account-input:focus { border-color: var(--tile-filled-border); outline: none; }
+.account-providers { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 0.5rem; }
+.provider--discord { box-shadow: inset 0 -3px 0 #5865f2; }
+.provider--google { box-shadow: inset 0 -3px 0 #4285f4; }
+.provider--facebook { box-shadow: inset 0 -3px 0 #1877f2; }
+.account-android { color: var(--text); font-weight: 700; text-align: center; }
+.account-danger { justify-items: start; }
+.danger { color: #ff8a80; }
+.primary.danger:not(.secondary) { background: #b3261e; color: #fff; }

@@ -1,6 +1,6 @@
 package hu.szozsak.match;
 
-import hu.szozsak.domain.DiscordUserId;
+import hu.szozsak.domain.PlayerId;
 import hu.szozsak.game.AnswerView;
 import java.time.Clock;
 import java.time.Duration;
@@ -55,19 +55,19 @@ class MatchListings {
 	 * (the last code of the previous page, or empty for the first page). A match's status is derived, so
 	 * unfinished matches among the candidates are skipped. They are few: a match ends by its time limit.
 	 */
-	HistoryPage history(DiscordUserId player, String before) {
+	HistoryPage history(PlayerId player, String before) {
 		Instant now = clock.instant();
 		Candidate cursor = before == null || before.isBlank() ? NEWEST : candidate(before);
 		var items = new ArrayList<HistoryItem>();
 		while (items.size() <= HISTORY_PAGE) {
 			List<Candidate> batch = jdbc.sql("""
 					select m.code, m.started_at, m.id
-					from match m join match_player p on p.match_id = m.id and p.discord_user_id = :player
+					from match m join match_player p on p.match_id = m.id and p.player_id = :player
 					where m.started_at is not null and (m.started_at, m.id) < (:startedAt, :id)
 					order by m.started_at desc, m.id desc
 					limit :batch
 					""")
-					.param("player", player.snowflake())
+					.param("player", player.value())
 					.param("startedAt", MatchService.utc(cursor.startedAt()))
 					.param("id", cursor.id())
 					.param("batch", HISTORY_BATCH)
@@ -89,7 +89,7 @@ class MatchListings {
 		return new HistoryPage(more ? items.subList(0, HISTORY_PAGE) : items, more);
 	}
 
-	private HistoryItem item(Match match, DiscordUserId player) {
+	private HistoryItem item(Match match, PlayerId player) {
 		Match.Standing standing = match.ranking().stream()
 				.filter(candidate -> candidate.entry().id().equals(player))
 				.findFirst().orElseThrow();

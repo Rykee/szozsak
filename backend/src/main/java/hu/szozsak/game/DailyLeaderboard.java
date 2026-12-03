@@ -1,9 +1,9 @@
 package hu.szozsak.game;
 
-import hu.szozsak.domain.DiscordUserId;
+import hu.szozsak.domain.PlayerId;
 import hu.szozsak.domain.PlayerStats;
 import hu.szozsak.leaderboard.Standings;
-import hu.szozsak.player.Players;
+import hu.szozsak.account.Accounts;
 import hu.szozsak.puzzle.PuzzleCalendar;
 import java.time.LocalDate;
 import java.util.Comparator;
@@ -23,7 +23,7 @@ class DailyLeaderboard {
 	record Entry(int place, String name, boolean you, int wins, int played, Double averageAttempts, int currentStreak) {
 	}
 
-	private record Row(DiscordUserId player, String name, PlayerStats stats, int winningAttempts) {
+	private record Row(PlayerId player, String name, PlayerStats stats, int winningAttempts) {
 
 		int wins() {
 			return stats.wins();
@@ -38,27 +38,28 @@ class DailyLeaderboard {
 	private static final Comparator<Row> ORDER = Comparator.comparingInt(Row::wins).reversed()
 			.thenComparing(Row::compareAverage)
 			.thenComparing(Row::name, String.CASE_INSENSITIVE_ORDER)
-			.thenComparingLong(row -> row.player().snowflake());
+			.thenComparingLong(row -> row.player().value());
 
 	private final DailyResults results;
-	private final Players players;
+	private final Accounts accounts;
 	private final PuzzleCalendar calendar;
 
-	DailyLeaderboard(DailyResults results, Players players, PuzzleCalendar calendar) {
+	DailyLeaderboard(DailyResults results, Accounts accounts, PuzzleCalendar calendar) {
 		this.results = results;
-		this.players = players;
+		this.accounts = accounts;
 		this.calendar = calendar;
 	}
 
-	Standings<Entry> standings(DiscordUserId caller) {
+	Standings<Entry> standings(PlayerId caller) {
 		LocalDate today = calendar.today();
-		Map<DiscordUserId, List<DailyResults.PlayerDay>> byPlayer = results.everyone().stream()
+		Map<PlayerId, List<DailyResults.PlayerDay>> byPlayer = results.everyone().stream()
 				.collect(Collectors.groupingBy(DailyResults.PlayerDay::player));
-		Map<DiscordUserId, String> names = players.names(byPlayer.keySet());
+		Map<PlayerId, String> names = accounts.names(byPlayer.keySet());
 		List<Row> rows = byPlayer.entrySet().stream()
+				.filter(days -> names.containsKey(days.getKey()))
 				.map(days -> new Row(
 						days.getKey(),
-						names.getOrDefault(days.getKey(), Players.UNKNOWN_NAME),
+						names.get(days.getKey()),
 						PlayerStats.of(days.getValue().stream().map(DailyResults.PlayerDay::result).toList(), today),
 						days.getValue().stream().filter(day -> day.result().won()).mapToInt(DailyResults.PlayerDay::attempts).sum()))
 				.sorted(ORDER)
