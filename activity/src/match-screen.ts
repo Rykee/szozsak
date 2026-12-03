@@ -11,7 +11,7 @@ import { renderOpponents } from "./opponents";
 import { InvalidResponse } from "./parse";
 import { startPlay } from "./play";
 import { createFloats, renderReactionBar } from "./reactions";
-import { sleep } from "./sleep";
+import { either, sleep } from "./signal";
 import { sound } from "./sound";
 
 export type MatchServices = {
@@ -178,7 +178,7 @@ export function startMatch(root: HTMLElement, clock: HTMLElement, initial: Match
             }
           },
         },
-        AbortSignal.any([signal, stageEnd.signal]),
+        either(signal, stageEnd.signal),
       );
       if (next.you.status !== "IN_PROGRESS") play.setNote(WAITING_NOTE);
     }
