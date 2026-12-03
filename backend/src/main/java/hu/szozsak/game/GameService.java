@@ -3,13 +3,9 @@ package hu.szozsak.game;
 import hu.szozsak.domain.Attempt;
 import hu.szozsak.domain.DiscordUserId;
 import hu.szozsak.domain.Game;
-import hu.szozsak.domain.InvalidWordException;
-import hu.szozsak.domain.Tokenizer;
 import hu.szozsak.domain.Word;
 import hu.szozsak.puzzle.Puzzle;
 import hu.szozsak.puzzle.PuzzleService;
-import hu.szozsak.words.HungarianSpelling;
-import hu.szozsak.words.WordRepository;
 import java.util.List;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -22,14 +18,12 @@ public class GameService {
 	}
 
 	private final PuzzleService puzzles;
-	private final WordRepository words;
-	private final HungarianSpelling spelling;
+	private final GuessReader guesses;
 	private final JdbcClient jdbc;
 
-	GameService(PuzzleService puzzles, WordRepository words, HungarianSpelling spelling, JdbcClient jdbc) {
+	GameService(PuzzleService puzzles, GuessReader guesses, JdbcClient jdbc) {
 		this.puzzles = puzzles;
-		this.words = words;
-		this.spelling = spelling;
+		this.guesses = guesses;
 		this.jdbc = jdbc;
 	}
 
@@ -48,7 +42,7 @@ public class GameService {
 			throw new PuzzleExpiredException(puzzleNumber, puzzle.number());
 		}
 		Word answer = puzzle.answer().word();
-		Word guess = readGuess(tiles, answer);
+		Word guess = guesses.read(tiles, answer);
 		Game game = load(puzzle, player);
 		Attempt attempt = game.play(guess);
 		try {
@@ -67,27 +61,8 @@ public class GameService {
 		return new PlayerGame(puzzle, game.with(attempt));
 	}
 
-	/**
-	 * Checks the player's tiles and returns them as the guess. Today's answer and stored words always
-	 * count. Otherwise the word the tiles spell must have five letters: a, n, y, á, d spells anyád,
-	 * which is the four letters a, ny, á, d, so it is too short. Tiles that are another five-letter
-	 * reading of the same spelling stay as typed: s, sz as in vas|szeg is not sz, sz as in asszony.
-	 */
-	private Word readGuess(Word tiles, Word answer) {
-		if (tiles.equals(answer) || words.findActive(tiles).isPresent()) {
-			return tiles;
-		}
-		if (Tokenizer.tokenize(tiles.text()).size() < Word.LENGTH) {
-			throw new InvalidWordException("Túl rövid.");
-		}
-		if (!spelling.isWord(tiles)) {
-			throw new NotInWordListException();
-		}
-		return tiles;
-	}
-
 	private Game load(Puzzle puzzle, DiscordUserId player) {
-		List<Word> guesses = jdbc.sql("""
+		List<Word> played = jdbc.sql("""
 				select letters from attempt
 				where puzzle_date = :date and discord_user_id = :player
 				order by attempt_no
@@ -96,10 +71,6 @@ public class GameService {
 				.param("player", player.snowflake())
 				.query((rs, row) -> Word.parse(rs.getString("letters")))
 				.list();
-		Game game = Game.start(puzzle.answer().word());
-		for (Word guess : guesses) {
-			game = game.with(game.play(guess));
-		}
-		return game;
+		return Game.replay(puzzle.answer().word(), played);
 	}
 }

@@ -31,6 +31,11 @@ public record Word(List<Letter> letters) {
 		return letters.get(position);
 	}
 
+	/** One string per letter, for example ["a", "sz", "sz", "o", "ny"]. {@link #ofLetters} reads it back. */
+	public List<String> letterTexts() {
+		return letters.stream().map(Letter::text).toList();
+	}
+
 	/** The letters joined by '|', for example "a|sz|sz|o|ny". {@link #parse} reads it back. */
 	public String key() {
 		return letters.stream().map(Letter::text).collect(Collectors.joining(String.valueOf(Tokenizer.SPLIT)));

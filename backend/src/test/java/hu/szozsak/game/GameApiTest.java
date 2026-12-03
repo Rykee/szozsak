@@ -77,7 +77,7 @@ class GameApiTest {
 
 	@Test
 	void aNewGameHasNoAttemptsAndHidesTheAnswer() {
-		assertThat(get(1)).hasStatusOk().bodyJson().isEqualTo("""
+		assertThat(get(1)).hasStatusOk().bodyJson().isStrictlyEqualTo("""
 				{"puzzleNumber": %d, "wordLength": 5, "maxAttempts": 6, "status": "IN_PROGRESS",
 				 "attemptsLeft": 6, "attempts": [], "answer": null}
 				""".formatted(today));

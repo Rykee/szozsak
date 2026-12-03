@@ -1,11 +1,8 @@
 package hu.szozsak.game;
 
-import hu.szozsak.domain.Attempt;
 import hu.szozsak.domain.DiscordUserId;
 import hu.szozsak.domain.Game;
 import hu.szozsak.domain.GameStatus;
-import hu.szozsak.domain.Letter;
-import hu.szozsak.domain.Mark;
 import hu.szozsak.domain.Word;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -20,16 +17,6 @@ import org.springframework.web.bind.annotation.RestController;
 class GameController {
 
 	record AttemptRequest(int puzzleNumber, @NotNull List<String> letters) {
-	}
-
-	record AttemptView(List<String> letters, List<Mark> marks) {
-
-		static AttemptView of(Attempt attempt) {
-			return new AttemptView(GameController.letters(attempt.guess()), attempt.feedback().marks());
-		}
-	}
-
-	record AnswerView(String word, List<String> letters) {
 	}
 
 	/** The answer is present only once the game is over. */
@@ -55,7 +42,6 @@ class GameController {
 
 	private static GameView view(GameService.PlayerGame playerGame) {
 		Game game = playerGame.game();
-		Word answer = game.answer();
 		return new GameView(
 				playerGame.puzzle().number(),
 				Word.LENGTH,
@@ -63,10 +49,6 @@ class GameController {
 				game.status(),
 				game.attemptsLeft(),
 				game.attempts().stream().map(AttemptView::of).toList(),
-				game.status() == GameStatus.IN_PROGRESS ? null : new AnswerView(answer.text(), letters(answer)));
-	}
-
-	private static List<String> letters(Word word) {
-		return word.letters().stream().map(Letter::text).toList();
+				game.status() == GameStatus.IN_PROGRESS ? null : AnswerView.of(game.answer()));
 	}
 }

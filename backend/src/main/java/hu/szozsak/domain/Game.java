@@ -24,6 +24,15 @@ public record Game(Word answer, List<Attempt> attempts) {
 		return new Game(answer, List.of());
 	}
 
+	/** Rebuilds a game from the guesses stored so far, oldest first. */
+	public static Game replay(Word answer, List<Word> guesses) {
+		Game game = start(answer);
+		for (Word guess : guesses) {
+			game = game.with(game.play(guess));
+		}
+		return game;
+	}
+
 	public GameStatus status() {
 		if (!attempts.isEmpty() && attempts.getLast().feedback().solved()) {
 			return GameStatus.WON;
