@@ -57,6 +57,7 @@ describe("shownBoard", () => {
     const shown = shownBoard(playing([mine, bence], over, ANSWER), { kind: "player", key: "Bence" });
     if (shown.kind !== "player") throw new Error("expected a player's board");
     expect(shown.player.name).toBe("Bence");
+    expect(shown.key).toBe("Bence");
     expect(shown.board.attempts).toEqual([{ letters: ["b", "e", "n", "c", "e"], marks: ["GREEN", "GREY", "YELLOW", "GREY", "GREY"] }]);
     expect(shown.board.answer).toEqual(ANSWER);
   });
@@ -74,6 +75,12 @@ describe("shownBoard", () => {
     expect(first.kind === "player" && first.player.name).toBe("Anna");
     const second = shownBoard(view, { kind: "player", key: "Bence" });
     expect(second.kind === "player" && second.player.name).toBe("Bence");
+  });
+
+  it("tells namesakes apart by their key", () => {
+    const view = watching([guessing("Anna"), guessing("Anna", { letters: [["x", "y", "z", "w", "v"]] })]);
+    const second = shownBoard(view, { kind: "player", key: "Anna#2" });
+    expect(second.kind === "player" && second.board.attempts[0]?.letters).toEqual(["x", "y", "z", "w", "v"]);
   });
 
   it("has nothing to show a spectator when no board is readable, or in a lobby", () => {

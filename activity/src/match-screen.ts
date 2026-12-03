@@ -1,11 +1,12 @@
 import { ApiError } from "./api";
 import { button, el } from "./dom";
-import { renderFinished } from "./finished";
+import { renderResults } from "./finished";
 import { launchFireworks } from "./fireworks";
+import { renderFocusedBoard } from "./focus-view";
 import type { Board } from "./game";
 import { renderLobby } from "./lobby";
-import { boardShape, formatCountdown, isWinner, remainingNow } from "./match-logic";
-import type { MatchStatus, MatchView, PlayingView } from "./match";
+import type { FinishedView, LobbyView, MatchStatus, MatchView, PlayingView } from "./match";
+import { boardShape, type Focus, formatCountdown, isWinner, OVERVIEW, remainingNow, seesAll, shownBoard, spectatorsLine, stageKey } from "./match-logic";
 import { renderOpponents } from "./opponents";
 import { InvalidResponse } from "./parse";
 import { startPlay } from "./play";
@@ -18,10 +19,17 @@ export type MatchServices = {
   submit: (letters: readonly string[]) => Promise<MatchView>;
 };
 
+export type MatchHooks = {
+  onHome: () => void;
+  /** Opens Discord's invite dialog, or null where there is none. */
+  invite: (() => Promise<void>) | null;
+};
+
 export const POLL_MS = 2000;
 const LOW_TIME_MS = 60_000;
 const AFTER_FINISH_MS = 900;
 const WAITING_NOTE = "Várakozás a többiekre…";
+const WATCHING_NOTE = "Nézőként figyeled a játékot";
 
 /** A match only moves forward, so a response that arrives late never takes the screen back. */
 const ORDER: Record<MatchStatus, number> = { LOBBY: 0, PLAYING: 1, FINISHED: 2 };
@@ -31,19 +39,37 @@ function boardOf(view: MatchView): Board {
   return view.you;
 }
 
+/** The parts of the running-match screen that change with the view, so a poll redraws only these. */
+type PlayingParts = {
+  opponents: HTMLElement;
+  spectators: HTMLElement;
+  /** Your own board, played with the keyboard. Hidden while another player's board is on show. */
+  own: HTMLElement;
+  /** Another player's board, read only. */
+  other: HTMLElement;
+};
+
 /**
- * Runs a match in root until signal aborts: the lobby, then the board with the opponents' progress, then
- * the results. Polls the server every POLL_MS until the match is FINISHED. The countdown shows in clock.
+ * Runs a match in root until signal aborts: the lobby, then the board with the other players' progress, then
+ * the results. Polls the server every POLL_MS until the screen is left. The countdown shows in clock.
  */
-export function startMatch(root: HTMLElement, clock: HTMLElement, initial: MatchView, services: MatchServices, onHome: () => void, signal: AbortSignal): void {
+export function startMatch(root: HTMLElement, clock: HTMLElement, initial: MatchView, services: MatchServices, hooks: MatchHooks, signal: AbortSignal): void {
   let view = initial;
   let receivedAt = performance.now();
+  /** Whose board the big board area shows: the one piece of state behind the clicks on cards and ranking rows. */
+  let focus: Focus = OVERVIEW;
   let lobbyError = "";
   let starting = false;
   // True from the guess that ends your game until its row has flipped, so the results never cut the reveal short.
   let finishing = false;
   let deferred: MatchView | null = null;
-  let opponentsHost: HTMLElement | null = null;
+  let parts: PlayingParts | null = null;
+  // What the current stage started, such as the keyboard listener of your board. Ends when the stage changes.
+  let stageEnd = new AbortController();
+  const stage = el("div", "match-stage");
+  root.replaceChildren(stage);
+  const { invite } = hooks;
+  const onInvite = invite === null ? null : () => void invite().catch(() => undefined);
 
   function later(ms: number, action: () => void): void {
     window.setTimeout(() => {
@@ -59,11 +85,17 @@ export function startMatch(root: HTMLElement, clock: HTMLElement, initial: Match
   const ticker = window.setInterval(drawClock, 250);
   signal.addEventListener("abort", () => window.clearInterval(ticker), { once: true });
 
-  function drawLobby(next: Extract<MatchView, { status: "LOBBY" }>): void {
-    root.replaceChildren(
+  function setFocus(next: Focus): void {
+    focus = next;
+    redraw();
+  }
+
+  function drawLobby(next: LobbyView): void {
+    stage.replaceChildren(
       renderLobby(next, {
         starting,
         error: lobbyError,
+        onInvite,
         onStart: () => {
           starting = true;
           lobbyError = "";
@@ -84,69 +116,92 @@ export function startMatch(root: HTMLElement, clock: HTMLElement, initial: Match
     );
   }
 
+  /** Builds the running-match screen: the other players beside or above the big board area. */
   function drawPlaying(next: PlayingView): void {
-    if (next.role !== "PLAYER") return;
     const side = el("aside", "match-side");
-    opponentsHost = el("div", "opponents-host");
-    side.append(opponentsHost);
-    const boardHost = el("div", "match-board");
+    const opponents = el("div", "opponents-host");
+    const spectators = el("p", "spectators");
+    side.append(opponents, spectators);
+    const own = el("div", "own-host");
+    const other = el("div", "other-host");
+    const column = el("div", "match-board");
+    column.append(own, other);
     const layout = el("div", "match-play");
-    layout.append(side, boardHost);
-    root.replaceChildren(layout);
-    drawOpponents(next);
+    layout.append(side, column);
+    stage.replaceChildren(layout);
+    parts = { opponents, spectators, own, other };
 
-    const play = startPlay(
-      boardHost,
-      next.you,
-      {
-        submit: async (letters) => {
-          try {
-            const after = await services.submit(letters);
-            const board = boardOf(after);
-            finishing = board.status !== "IN_PROGRESS";
-            apply(after);
-            return board;
-          } catch (error) {
-            // The board reloads on GAME_OVER and shows the message.
-            if (error instanceof ApiError && error.code === "MATCH_OVER") throw new ApiError(error.status, "GAME_OVER", error.message);
-            throw error;
-          }
+    if (next.role === "PLAYER") {
+      const play = startPlay(
+        own,
+        next.you,
+        {
+          submit: async (letters) => {
+            try {
+              const after = await services.submit(letters);
+              const board = boardOf(after);
+              finishing = board.status !== "IN_PROGRESS";
+              apply(after);
+              return board;
+            } catch (error) {
+              // The board reloads on GAME_OVER and shows the message.
+              if (error instanceof ApiError && error.code === "MATCH_OVER") throw new ApiError(error.status, "GAME_OVER", error.message);
+              throw error;
+            }
+          },
+          reload: async () => {
+            const fresh = await services.fetch();
+            apply(fresh);
+            return boardOf(fresh);
+          },
+          onFinish: () => {
+            finishing = false;
+            play.setNote(WAITING_NOTE);
+            if (deferred !== null) {
+              const results = deferred;
+              deferred = null;
+              later(AFTER_FINISH_MS, () => apply(results));
+            }
+          },
         },
-        reload: async () => {
-          const fresh = await services.fetch();
-          apply(fresh);
-          return boardOf(fresh);
-        },
-        onFinish: () => {
-          finishing = false;
-          play.setNote(WAITING_NOTE);
-          if (deferred !== null) {
-            const results = deferred;
-            deferred = null;
-            later(AFTER_FINISH_MS, () => apply(results));
-          }
-        },
-      },
-      signal,
-    );
-    if (next.you.status !== "IN_PROGRESS") play.setNote(WAITING_NOTE);
-  }
-
-  function drawOpponents(next: PlayingView): void {
-    const { wordLength, maxAttempts } = boardShape(next);
-    opponentsHost?.replaceChildren(renderOpponents(next.players, wordLength, maxAttempts));
-  }
-
-  function drawFinished(next: Extract<MatchView, { status: "FINISHED" }>): void {
-    root.replaceChildren(renderFinished(next, onHome));
-    if (isWinner(next.players)) {
-      launchFireworks();
-      sound.win();
+        AbortSignal.any([signal, stageEnd.signal]),
+      );
+      if (next.you.status !== "IN_PROGRESS") play.setNote(WAITING_NOTE);
     }
+    drawPlayingParts(next);
+  }
+
+  /** Redraws what a poll can change: the cards, who is watching, and which board is on show. */
+  function drawPlayingParts(next: PlayingView): void {
+    if (parts === null) return;
+    const shown = shownBoard(next, focus);
+    const { wordLength, maxAttempts } = boardShape(next);
+    parts.opponents.replaceChildren(
+      renderOpponents({
+        players: next.players,
+        wordLength,
+        maxAttempts,
+        onFocus: seesAll(next) ? (key) => setFocus({ kind: "player", key }) : null,
+        focusedKey: shown.kind === "player" ? shown.key : null,
+      }),
+    );
+    parts.spectators.textContent = spectatorsLine(next.spectators);
+    parts.own.hidden = shown.kind !== "own";
+    const watching = next.role === "SPECTATOR" ? [el("p", "spectator-note", WATCHING_NOTE)] : [];
+    parts.other.replaceChildren(
+      ...(shown.kind === "player" ? [renderFocusedBoard(shown.player, shown.board, next.role === "PLAYER" ? { label: "↩ Saját táblám", onClick: () => setFocus(OVERVIEW) } : null)] : []),
+      ...watching,
+    );
+  }
+
+  function drawResults(next: FinishedView): void {
+    stage.replaceChildren(renderResults(next, focus, { focus: setFocus, leave: { label: "Vissza a főoldalra", onClick: hooks.onHome } }));
   }
 
   /** Builds the screen for the view's status from scratch. */
   function draw(): void {
+    stageEnd.abort();
+    stageEnd = new AbortController();
     switch (view.status) {
       case "LOBBY":
         drawLobby(view);
@@ -155,7 +210,30 @@ export function startMatch(root: HTMLElement, clock: HTMLElement, initial: Match
         drawPlaying(view);
         break;
       case "FINISHED":
-        drawFinished(view);
+        drawResults(view);
+        if (isWinner(view.players)) {
+          launchFireworks();
+          sound.win();
+        }
+        break;
+      default: {
+        const _exhaustive: never = view;
+        return _exhaustive;
+      }
+    }
+  }
+
+  /** Redraws what changed within the same status. */
+  function redraw(): void {
+    switch (view.status) {
+      case "LOBBY":
+        drawLobby(view);
+        break;
+      case "PLAYING":
+        drawPlayingParts(view);
+        break;
+      case "FINISHED":
+        drawResults(view);
         break;
       default: {
         const _exhaustive: never = view;
@@ -170,25 +248,24 @@ export function startMatch(root: HTMLElement, clock: HTMLElement, initial: Match
       deferred = next;
       return;
     }
-    const previous = view.status;
+    const previous = view;
     view = next;
     receivedAt = performance.now();
     drawClock();
-    if (next.status !== previous) {
+    if (next.status !== previous.status) {
+      focus = OVERVIEW;
       draw();
-    } else if (next.status === "LOBBY") {
-      drawLobby(next);
-    } else if (next.status === "PLAYING") {
-      drawOpponents(next);
+    } else if (stageKey(next) !== stageKey(previous)) {
+      redraw();
     }
   }
 
   function leave(message: string): void {
-    root.replaceChildren(el("p", "form-error", message), button("Vissza a főoldalra", "primary", onHome));
+    root.replaceChildren(el("p", "form-error", message), button("Vissza a főoldalra", "primary", hooks.onHome));
   }
 
   async function poll(): Promise<void> {
-    while (!signal.aborted && view.status !== "FINISHED") {
+    while (!signal.aborted) {
       await sleep(POLL_MS, signal);
       if (signal.aborted) return;
       try {
