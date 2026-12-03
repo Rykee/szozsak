@@ -7,7 +7,7 @@ export const ANSWER: Answer = { word: "torna", letters: ["t", "o", "r", "n", "a"
 const ROW: Mark[] = ["GREEN", "GREY", "YELLOW", "GREY", "GREY"];
 
 export function player(overrides: Partial<Player> = {}): Player {
-  return { name: "X", you: false, host: false, status: "WON", marks: [], letters: null, attempts: 3, solvedInMs: 83000, place: 1, ...overrides };
+  return { name: "X", you: false, host: false, status: "WON", marks: [], letters: null, attempts: 3, solvedInMs: 83000, place: 1, typed: 0, draft: null, ...overrides };
 }
 
 /** A player with one guessed row, whose letters the viewer may or may not see. */

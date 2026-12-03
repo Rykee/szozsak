@@ -105,3 +105,20 @@ export function botProgress(bot: Bot, seed: number, elapsedMs: number, answer: r
   if (made < total) return { attempts, status: "IN_PROGRESS", doneAtMs: null };
   return { attempts, status: bot.solvesAt === null ? "LOST" : "WON", doneAtMs: total * bot.paceMs };
 }
+
+const THINKING_SHARE = 0.4;
+const TYPING_SHARE = 0.5;
+
+/**
+ * The letters of its next guess the bot has typed by now: after each guess it thinks for a while, then types
+ * one letter at a time and sends the row before its next guess is due.
+ */
+export function botDraft(bot: Bot, seed: number, elapsedMs: number, answer: readonly string[]): string[] {
+  const progress = botProgress(bot, seed, elapsedMs, answer);
+  if (progress.status !== "IN_PROGRESS") return [];
+  const made = progress.attempts.length;
+  const typing = elapsedMs - made * bot.paceMs - bot.paceMs * THINKING_SHARE;
+  if (typing < 0) return [];
+  const count = Math.min(answer.length, 1 + Math.floor(typing / ((bot.paceMs * TYPING_SHARE) / answer.length)));
+  return botGuess(bot, seed, made + 1, answer).letters.slice(0, count);
+}

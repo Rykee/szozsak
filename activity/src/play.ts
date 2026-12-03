@@ -14,6 +14,8 @@ export type PlayServices = {
   reload: () => Promise<Board>;
   /** Called once the row that ended the game has finished flipping. */
   onFinish: (board: Board) => void;
+  /** Called with the row being typed whenever it changes. `row` counts the attempts played before it. */
+  onType?: (row: number, letters: string[]) => void;
 };
 
 export type PlayHandle = {
@@ -178,6 +180,7 @@ export function startPlay(root: HTMLElement, initial: Board, services: PlayServi
       }
     }
     draw();
+    services.onType?.(game.attempts.length, lettersOf(row));
   }
 
   window.addEventListener(

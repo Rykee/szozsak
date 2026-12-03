@@ -506,3 +506,22 @@ h1 {
   .float { animation-name: float-fade; }
   @keyframes float-fade { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
 }
+
+/* The leaderboard: places, names with a short record, and the wins on the right. */
+.leader-board[hidden] { display: none; }
+.leader-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.35rem; margin: 0; padding: 0; list-style: none; }
+.leader-row { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr) auto; gap: 0.6rem; align-items: center; padding: 0.55rem 0.8rem; border-radius: 0.5rem; background: #1f2724; }
+.leader-row--you { box-shadow: inset 0 0 0 1px var(--green); }
+.leader-place { color: var(--muted); font-weight: 800; font-variant-numeric: tabular-nums; }
+.leader-row--podium .leader-place { color: var(--yellow); }
+.leader-who { display: grid; min-width: 0; text-align: left; }
+.leader-name { overflow: hidden; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+.leader-detail { overflow: hidden; color: var(--muted); font-size: 0.78rem; text-overflow: ellipsis; white-space: nowrap; }
+.leader-score { display: grid; justify-items: end; }
+.leader-score-value { font-size: 1.15rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.leader-score-label { color: var(--muted); font-size: 0.7rem; }
+.leader-gap { color: var(--muted); text-align: center; }
+.leader-rule { margin: 0.6rem 0 0; color: var(--muted); font-size: 0.78rem; }
+.home-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+.home-links .home-link { padding-inline: 0.5rem; white-space: nowrap; }
+.mini-cell--typed { border-color: var(--text); }

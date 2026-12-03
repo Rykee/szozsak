@@ -48,6 +48,8 @@ function pastMatch(index: number, now: number): PastMatch {
       attempts: progress.attempts.length,
       solvedInMs: progress.status === "WON" ? progress.doneAtMs : null,
       place: null,
+      typed: 0,
+      draft: null,
     };
   });
   const standing = ranked(players);

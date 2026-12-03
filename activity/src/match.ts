@@ -15,6 +15,10 @@ export type Player = {
   solvedInMs: number | null;
   /** Set only when the match is FINISHED, and only for players who solved it. Ties share a place. */
   place: number | null;
+  /** How many letters of their next row the player has typed but not sent. Everyone sees this. */
+  typed: number;
+  /** Those letters, or null until the viewer sees all. */
+  draft: string[] | null;
 };
 
 /** Someone watching. Spectators neither play nor rank. */
@@ -77,6 +81,9 @@ function parsePlayer(value: unknown): Player {
   if (letters !== null && letters.some((row, index) => row.length !== marks[index]?.length)) {
     throw new InvalidResponse("letters and marks differ in shape");
   }
+  const typed = int(field(value, "typed"), "typed");
+  const draft = nullable(field(value, "draft"), (row) => strings(row, "draft"));
+  if (draft !== null && draft.length !== typed) throw new InvalidResponse("draft and typed differ");
   return {
     name: text(field(value, "name"), "name"),
     you: bool(field(value, "you"), "you"),
@@ -87,6 +94,8 @@ function parsePlayer(value: unknown): Player {
     attempts: int(field(value, "attempts"), "attempts"),
     solvedInMs: nullable(field(value, "solvedInMs"), (ms) => int(ms, "solvedInMs")),
     place: nullable(field(value, "place"), (place) => int(place, "place")),
+    typed,
+    draft,
   };
 }
 

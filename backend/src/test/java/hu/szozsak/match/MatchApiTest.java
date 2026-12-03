@@ -103,7 +103,8 @@ class MatchApiTest {
 				{"code": "%s", "status": "LOBBY", "role": "PLAYER", "youAreHost": true, "maxPlayers": 3,
 				 "timeLimitSeconds": 600, "remainingMs": null, "you": null,
 				 "players": [{"name": "Player 1", "you": true, "host": true, "status": "IN_PROGRESS", "marks": [],
-				              "letters": [], "attempts": 0, "solvedInMs": null, "place": null}],
+				              "letters": [], "attempts": 0, "solvedInMs": null, "place": null,
+				   "typed": 0, "draft": null}],
 				 "spectators": [], "answer": null, "reactions": [], "rematch": null}
 				""".formatted(code(created)));
 		assertThat(code(created)).matches("[A-HJKMNP-Z2-9]{5}");
@@ -799,9 +800,11 @@ class MatchApiTest {
 				 "you": {"wordLength": 5, "maxAttempts": 6, "status": "IN_PROGRESS", "attemptsLeft": 6, "attempts": [], "answer": null},
 				 "players": [
 				  {"name": "Player 1", "you": true, "host": true, "status": "IN_PROGRESS", "marks": [], "letters": [],
-				   "attempts": 0, "solvedInMs": null, "place": null},
+				   "attempts": 0, "solvedInMs": null, "place": null,
+				   "typed": 0, "draft": null},
 				  {"name": "Player 2", "you": false, "host": false, "status": "IN_PROGRESS", "marks": [], "letters": null,
-				   "attempts": 0, "solvedInMs": null, "place": null}],
+				   "attempts": 0, "solvedInMs": null, "place": null,
+				   "typed": 0, "draft": null}],
 				 "spectators": [], "answer": null, "reactions": [], "rematch": null}
 				""".formatted(code));
 
@@ -977,6 +980,115 @@ class MatchApiTest {
 				.content("{\"letters\": []}")).hasStatus(401);
 	}
 
+	@Test
+	void spectatorsWatchTheRowAPlayerIsTypingAndPlayersSeeOnlyItsLength() {
+		String code = startedMatch(1, 2);
+		post(3, "/api/matches/" + code + "/players");
+		assertThat(draft(2, code, 0, "t", "o", "sz")).hasStatus(204);
+
+		MvcTestResult spectator = get(3, code);
+		assertThat(read(spectator, "$.players[1].typed")).isEqualTo(3);
+		assertThat(read(spectator, "$.players[1].draft")).isEqualTo(List.of("t", "o", "sz"));
+		assertThat(read(spectator, "$.players[0].typed")).isEqualTo(0);
+		assertThat(read(spectator, "$.players[0].draft")).isEqualTo(List.of());
+
+		MvcTestResult stillPlaying = get(1, code);
+		assertThat(read(stillPlaying, "$.players[1].typed")).isEqualTo(3);
+		assertThat(read(stillPlaying, "$.players[1].draft")).isNull();
+
+		attempt(1, code, "t", "o", "r", "n", "a");
+		assertThat(read(get(1, code), "$.players[1].draft")).isEqualTo(List.of("t", "o", "sz"));
+	}
+
+	@Test
+	void aDraftDisappearsOnceItsRowIsPlayed() {
+		String code = startedMatch(1, 2);
+		post(3, "/api/matches/" + code + "/players");
+		draft(2, code, 0, "k", "a", "p", "t", "a");
+		attempt(2, code, "k", "a", "p", "t", "a");
+		MvcTestResult spectator = get(3, code);
+		assertThat(read(spectator, "$.players[1].typed")).isEqualTo(0);
+		assertThat(read(spectator, "$.players[1].draft")).isEqualTo(List.of());
+
+		draft(2, code, 1, "d", "a");
+		assertThat(read(get(3, code), "$.players[1].draft")).isEqualTo(List.of("d", "a"));
+		draft(2, code, 1);
+		assertThat(read(get(3, code), "$.players[1].typed")).isEqualTo(0);
+	}
+
+	@Test
+	void aDraftForARowAlreadyPlayedShowsNothing() {
+		String code = startedMatch(1, 2);
+		post(3, "/api/matches/" + code + "/players");
+		attempt(2, code, "k", "a", "p", "t", "a");
+		assertThat(draft(2, code, 0, "k", "a", "p", "t", "a")).hasStatus(204);
+		assertThat(read(get(3, code), "$.players[1].typed")).isEqualTo(0);
+	}
+
+	@Test
+	void draftsAreShownOnlyWhileTheMatchIsPlayed() {
+		String code = startedMatch(1, 2);
+		draft(2, code, 0, "t", "o");
+		attempt(1, code, "t", "o", "r", "n", "a");
+		attempt(2, code, "t", "o", "r", "n", "a");
+		MvcTestResult finished = get(1, code);
+		assertThat(read(finished, "$.status")).isEqualTo("FINISHED");
+		assertThat(read(finished, "$.players[*].typed")).isEqualTo(List.of(0, 0));
+		assertError(draft(2, code, 0, "t"), 409, "MATCH_OVER", "Vége a játéknak.");
+	}
+
+	@Test
+	void onlyPlayersInAPlayedMatchSendDrafts() {
+		String lobby = code(post(1, "/api/matches"));
+		assertError(draft(1, lobby, 0, "t"), 409, "MATCH_NOT_STARTED", "A játék még nem kezdődött el.");
+		String code = startedMatch(1, 2);
+		post(3, "/api/matches/" + code + "/players");
+		assertError(draft(3, code, 0, "t"), 403, "NOT_A_PLAYER", "Nézőként nem tippelhetsz.");
+		assertError(draft(4, code, 0, "t"), 403, "NOT_IN_MATCH", "Nem vagy tagja ennek a játéknak.");
+		assertError(draft(1, code, 0, "t", "1"), 422, "INVALID_DRAFT", "Érvénytelen betűk.");
+		assertError(draft(1, code, 0, "t", "o", "r", "n", "a", "k"), 422, "INVALID_DRAFT", "Érvénytelen betűk.");
+	}
+
+	@Test
+	void theLeaderboardRanksByWinsThenFewerMatchesAndSkipsSoloAndUnfinishedMatches() {
+		String first = startedMatch(1, 2);
+		attempt(1, first, "t", "o", "r", "n", "a");
+		CLOCK.advance(Duration.ofSeconds(1));
+		attempt(2, first, "t", "o", "r", "n", "a");
+
+		String second = startedMatch(1, 3);
+		attempt(3, second, "t", "o", "r", "n", "a");
+		CLOCK.advance(Duration.ofSeconds(1));
+		attempt(1, second, "t", "o", "r", "n", "a");
+
+		finishedMatch(4);
+		startedMatch(2, 4);
+
+		assertThat(leaderboard(2)).hasStatusOk().bodyJson().isStrictlyEqualTo("""
+				{"entries": [{"place": 1, "name": "Player 3", "you": false, "wins": 1, "played": 1},
+				             {"place": 2, "name": "Player 1", "you": false, "wins": 1, "played": 2},
+				             {"place": 3, "name": "Player 2", "you": true, "wins": 0, "played": 1}],
+				 "you": null}
+				""");
+	}
+
+	@Test
+	void playersTiedForFirstBothWinAndShareAPlace() {
+		finishedMatch(1, 2);
+		assertThat(read(leaderboard(1), "$.entries[*].place")).isEqualTo(List.of(1, 1));
+		assertThat(read(leaderboard(1), "$.entries[*].wins")).isEqualTo(List.of(1, 1));
+	}
+
+	@Test
+	void aMatchCountsOnceItEndsByTheTimeLimit() {
+		String code = startedMatch(1, 2);
+		attempt(1, code, "k", "a", "p", "t", "a");
+		assertThat(read(leaderboard(1), "$.entries")).isEqualTo(List.of());
+		CLOCK.advance(Duration.ofMinutes(10));
+		assertThat(read(leaderboard(1), "$.entries[*].played")).isEqualTo(List.of(1, 1));
+		assertThat(read(leaderboard(1), "$.entries[*].wins")).isEqualTo(List.of(0, 0));
+	}
+
 	/** Creates a match, has the others join one second apart, and starts it with a second between. */
 	private String startedMatch(int host, int... others) {
 		String code = code(post(host, "/api/matches"));
@@ -1051,5 +1163,15 @@ class MatchApiTest {
 		String json = "{\"letters\": [%s]}".formatted(String.join(", ", Arrays.stream(letters).map(l -> "\"" + l + "\"").toList()));
 		return mvc.post().uri("/api/matches/" + code + "/attempts").header("Authorization", "Bearer player-" + player)
 				.contentType(MediaType.APPLICATION_JSON).content(json).exchange();
+	}
+	private MvcTestResult draft(int player, String code, int row, String... letters) {
+		String json = "{\"row\": %d, \"letters\": [%s]}".formatted(row,
+				String.join(", ", Arrays.stream(letters).map(l -> "\"" + l + "\"").toList()));
+		return mvc.put().uri("/api/matches/" + code + "/draft").header("Authorization", "Bearer player-" + player)
+				.contentType(MediaType.APPLICATION_JSON).content(json).exchange();
+	}
+
+	private MvcTestResult leaderboard(int player) {
+		return mvc.get().uri("/api/leaderboard/matches").header("Authorization", "Bearer player-" + player).exchange();
 	}
 }
