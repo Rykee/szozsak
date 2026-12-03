@@ -53,9 +53,9 @@ class PuzzleServiceTest {
 
 	@Test
 	void sameDayGivesSameWord() {
-		words.put(Word.parse("torna"), true);
-		words.put(Word.parse("kapta"), true);
-		words.put(Word.parse("aorta"), true);
+		words.put(Word.parse("torna"), true, null);
+		words.put(Word.parse("kapta"), true, null);
+		words.put(Word.parse("aorta"), true, null);
 		String first = puzzles.puzzleFor(DAY).answer().word().text();
 		for (int i = 0; i < 10; i++) {
 			assertThat(puzzles.puzzleFor(DAY).answer().word().text()).isEqualTo(first);
@@ -66,7 +66,7 @@ class PuzzleServiceTest {
 	@Test
 	void concurrentFirstRequestsCreateOnePuzzle() throws Exception {
 		for (String w : List.of("torna", "kapta", "aorta", "darab", "alapa")) {
-			words.put(Word.parse(w), true);
+			words.put(Word.parse(w), true, null);
 		}
 		int threads = 20;
 		CountDownLatch start = new CountDownLatch(1);
@@ -93,8 +93,8 @@ class PuzzleServiceTest {
 
 	@Test
 	void unusedWordsComeFirstThenTheLeastRecentlyUsed() {
-		words.put(Word.parse("torna"), true);
-		words.put(Word.parse("kapta"), true);
+		words.put(Word.parse("torna"), true, null);
+		words.put(Word.parse("kapta"), true, null);
 		String day1 = puzzles.puzzleFor(DAY).answer().word().text();
 		String day2 = puzzles.puzzleFor(DAY.plusDays(1)).answer().word().text();
 		String day3 = puzzles.puzzleFor(DAY.plusDays(2)).answer().word().text();
@@ -103,11 +103,42 @@ class PuzzleServiceTest {
 	}
 
 	@Test
+	void thePickIsWeightedByFrequency() {
+		words.put(Word.parse("torna"), true, 0.0009);
+		words.put(Word.parse("kapta"), true, 0.0001);
+		int trials = 400;
+		int torna = 0;
+		for (int i = 0; i < trials; i++) {
+			jdbc.sql("truncate daily_puzzle cascade").update();
+			if (puzzles.puzzleFor(DAY).answer().word().text().equals("torna")) {
+				torna++;
+			}
+		}
+		// Expected 360 of 400 (90%). The standard deviation is 6, so 320..390 fails only on a broken pick.
+		assertThat(torna).isBetween(320, 390);
+	}
+
+	@Test
+	void unknownFrequencyWeighsLikeZipfThree() {
+		words.put(Word.parse("torna"), true, null);
+		words.put(Word.parse("kapta"), true, 0.000001);
+		int trials = 400;
+		int torna = 0;
+		for (int i = 0; i < trials; i++) {
+			jdbc.sql("truncate daily_puzzle cascade").update();
+			if (puzzles.puzzleFor(DAY).answer().word().text().equals("torna")) {
+				torna++;
+			}
+		}
+		assertThat(torna).isBetween(150, 250);
+	}
+
+	@Test
 	void guessOnlyAndDeletedWordsAreNeverPicked() {
-		words.put(Word.parse("kapta"), false);
-		words.put(Word.parse("aorta"), true);
+		words.put(Word.parse("kapta"), false, null);
+		words.put(Word.parse("aorta"), true, null);
 		words.delete(Word.parse("aorta"));
-		words.put(Word.parse("torna"), true);
+		words.put(Word.parse("torna"), true, null);
 		for (int day = 0; day < 5; day++) {
 			assertThat(puzzles.puzzleFor(DAY.plusDays(day)).answer().word().text()).isEqualTo("torna");
 		}
@@ -115,8 +146,8 @@ class PuzzleServiceTest {
 
 	@Test
 	void deletingTodaysWordKeepsTodaysPuzzle() {
-		words.put(Word.parse("torna"), true);
-		words.put(Word.parse("kapta"), true);
+		words.put(Word.parse("torna"), true, null);
+		words.put(Word.parse("kapta"), true, null);
 		Word today = puzzles.puzzleFor(DAY).answer().word();
 		words.delete(today);
 		assertThat(puzzles.puzzleFor(DAY).answer().word()).isEqualTo(today);
@@ -125,7 +156,7 @@ class PuzzleServiceTest {
 
 	@Test
 	void emptyPoolIsUnavailable() {
-		words.put(Word.parse("kapta"), false);
+		words.put(Word.parse("kapta"), false, null);
 		assertThatThrownBy(() -> puzzles.puzzleFor(DAY)).isInstanceOf(NoAnswerWordsException.class);
 		assertThat(mvc.get().uri("/api/admin/puzzle/today").header("X-Admin-Key", "test-key"))
 				.hasStatus(503).bodyJson().extractingPath("$.code").isEqualTo("NO_ANSWER_WORDS");
@@ -133,7 +164,7 @@ class PuzzleServiceTest {
 
 	@Test
 	void adminSeesTodaysWord() {
-		words.put(Word.parse("asszony"), true);
+		words.put(Word.parse("asszony"), true, null);
 		assertThat(mvc.get().uri("/api/admin/puzzle/today").header("X-Admin-Key", "test-key"))
 				.hasStatusOk().bodyJson().isLenientlyEqualTo("""
 						{"puzzleNumber": %d, "word": "asszony", "letters": ["a", "sz", "sz", "o", "ny"]}

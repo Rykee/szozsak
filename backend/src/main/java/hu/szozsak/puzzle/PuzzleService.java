@@ -23,8 +23,9 @@ public class PuzzleService {
 
 	/**
 	 * Returns the date's puzzle and picks its word on first use. Every later call is one indexed read.
-	 * The pick prefers answer words never used, then the least recently used, with ties broken at
-	 * random. Concurrent first calls insert one row: the losers hit the primary key and do nothing,
+	 * The pick prefers answer words never used, then the least recently used. Among those it draws at
+	 * random, weighted by frequency: sorting by -ln(U)/weight and taking the first picks each word with
+	 * probability proportional to its weight. An unknown frequency weighs 1e-6. Concurrent first calls insert one row: the losers hit the primary key and do nothing,
 	 * then read the winner's row.
 	 */
 	Puzzle puzzleFor(LocalDate date) {
@@ -42,7 +43,7 @@ public class PuzzleService {
 				left join daily_puzzle used on used.word_id = w.id
 				where w.is_answer and w.deleted_at is null
 				group by w.id
-				order by max(used.puzzle_date) nulls first, random()
+				order by max(used.puzzle_date) nulls first, -ln(1 - random()) / coalesce(w.frequency, 1e-6)
 				limit 1
 				on conflict (puzzle_date) do nothing
 				""")
@@ -53,7 +54,7 @@ public class PuzzleService {
 	private Optional<Puzzle> find(LocalDate date) {
 		// No deleted_at filter: deleting today's word does not change today's puzzle.
 		return jdbc.sql("""
-				select w.id, w.letters, w.is_answer
+				select w.id, w.letters, w.is_answer, w.frequency
 				from daily_puzzle p join word w on w.id = p.word_id
 				where p.puzzle_date = :date
 				""")

@@ -34,7 +34,7 @@ class WordAdminApiTest {
 	void putStoresHungarianLetters() {
 		MvcTestResult result = put("asszony", true);
 		assertThat(result).hasStatusOk().bodyJson().isEqualTo("""
-				{"word": "asszony", "letters": ["a", "sz", "sz", "o", "ny"], "answer": true}
+				{"word": "asszony", "letters": ["a", "sz", "sz", "o", "ny"], "answer": true, "frequency": null}
 				""");
 	}
 
@@ -43,14 +43,14 @@ class WordAdminApiTest {
 		put("torna", true);
 		put("torna", false);
 		assertThat(list("")).bodyJson().isEqualTo("""
-				[{"word": "torna", "letters": ["t", "o", "r", "n", "a"], "answer": false}]
+				[{"word": "torna", "letters": ["t", "o", "r", "n", "a"], "answer": false, "frequency": null}]
 				""");
 	}
 
 	@Test
 	void splitMarkerStoresACompound() {
 		assertThat(put("pác|só", true)).hasStatusOk().bodyJson().isEqualTo("""
-				{"word": "pácsó", "letters": ["p", "á", "c", "s", "ó"], "answer": true}
+				{"word": "pácsó", "letters": ["p", "á", "c", "s", "ó"], "answer": true, "frequency": null}
 				""");
 	}
 
@@ -106,6 +106,36 @@ class WordAdminApiTest {
 		mvc.post().uri("/api/admin/words/import").header("X-Admin-Key", "test-key")
 				.contentType(MediaType.TEXT_PLAIN).content("torna\nkapta\n").exchange();
 		assertThat(list("?answer=true")).bodyJson().extractingPath("$[*].word").asArray().containsExactly("torna");
+	}
+
+	@Test
+	void putSetsAndKeepsTheFrequency() {
+		mvc.put().uri("/api/admin/words/{w}", "torna").header("X-Admin-Key", "test-key")
+				.contentType(MediaType.APPLICATION_JSON).content("{\"answer\": true, \"frequency\": 0.00003}").exchange();
+		assertThat(put("torna", false)).hasStatusOk().bodyJson().isLenientlyEqualTo("{\"answer\": false, \"frequency\": 0.00003}");
+		assertThat(mvc.put().uri("/api/admin/words/{w}", "torna").header("X-Admin-Key", "test-key")
+				.contentType(MediaType.APPLICATION_JSON).content("{\"answer\": true, \"frequency\": 2}")).hasStatus(400);
+	}
+
+	@Test
+	void importReadsAnswerGuessAndFrequency() {
+		String body = """
+				torna	answer	0.00003
+				kapta	guess	0.00005
+				aorta	answer
+				hozta	answer	lots
+				asszony	answer	1.5
+				""";
+		assertThat(mvc.post().uri("/api/admin/words/import").header("X-Admin-Key", "test-key")
+				.contentType(MediaType.TEXT_PLAIN).content(body))
+				.hasStatusOk().bodyJson().isLenientlyEqualTo("""
+						{"imported": 3, "rejected": [{"line": 4}, {"line": 5}]}
+						""");
+		assertThat(list("")).bodyJson().isLenientlyEqualTo("""
+				[{"word": "aorta", "answer": true, "frequency": null},
+				 {"word": "kapta", "answer": false, "frequency": 0.00005},
+				 {"word": "torna", "answer": true, "frequency": 0.00003}]
+				""");
 	}
 
 	@Test

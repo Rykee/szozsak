@@ -6,6 +6,7 @@ import hu.szozsak.domain.Game;
 import hu.szozsak.domain.Word;
 import hu.szozsak.puzzle.Puzzle;
 import hu.szozsak.puzzle.PuzzleService;
+import hu.szozsak.words.HungarianSpelling;
 import hu.szozsak.words.WordRepository;
 import java.util.List;
 import org.springframework.dao.DuplicateKeyException;
@@ -20,11 +21,13 @@ public class GameService {
 
 	private final PuzzleService puzzles;
 	private final WordRepository words;
+	private final HungarianSpelling spelling;
 	private final JdbcClient jdbc;
 
-	GameService(PuzzleService puzzles, WordRepository words, JdbcClient jdbc) {
+	GameService(PuzzleService puzzles, WordRepository words, HungarianSpelling spelling, JdbcClient jdbc) {
 		this.puzzles = puzzles;
 		this.words = words;
+		this.spelling = spelling;
 		this.jdbc = jdbc;
 	}
 
@@ -43,8 +46,9 @@ public class GameService {
 			throw new PuzzleExpiredException(puzzleNumber, puzzle.number());
 		}
 		Word answer = puzzle.answer().word();
-		// The answer counts as a word even if an admin deleted it after it became today's puzzle.
-		if (!guess.equals(answer) && words.findActive(guess).isEmpty()) {
+		// A guess is a word if Hunspell knows it or an admin stored it. The answer always counts, even if
+		// an admin deleted it after it became today's puzzle.
+		if (!guess.equals(answer) && !spelling.isWord(guess) && words.findActive(guess).isEmpty()) {
 			throw new NotInWordListException();
 		}
 		Game game = load(puzzle, player);

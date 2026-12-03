@@ -22,15 +22,20 @@ public class WordRepository {
 		this.jdbcTemplate = jdbcTemplate;
 	}
 
-	/** Creates the word, or updates it and restores it if it was deleted. */
-	public StoredWord put(Word word, boolean answer) {
+	/**
+	 * Creates the word, or updates it and restores it if it was deleted. A null frequency keeps the
+	 * stored one.
+	 */
+	public StoredWord put(Word word, boolean answer, Double frequency) {
 		return jdbc.sql("""
-				insert into word (letters, is_answer) values (:letters, :answer)
-				on conflict (letters) do update set is_answer = excluded.is_answer, deleted_at = null
-				returning id, letters, is_answer
+				insert into word (letters, is_answer, frequency) values (:letters, :answer, :frequency)
+				on conflict (letters) do update set is_answer = excluded.is_answer,
+					frequency = coalesce(excluded.frequency, word.frequency), deleted_at = null
+				returning id, letters, is_answer, frequency
 				""")
 				.param("letters", word.key())
 				.param("answer", answer)
+				.param("frequency", frequency)
 				.query(WordRepository::map)
 				.single();
 	}
@@ -42,10 +47,11 @@ public class WordRepository {
 	@Transactional
 	public void importAll(Collection<StoredWord> words) {
 		jdbcTemplate.batchUpdate("""
-				insert into word (letters, is_answer) values (?, ?)
-				on conflict (letters) do update set is_answer = word.is_answer or excluded.is_answer, deleted_at = null
+				insert into word (letters, is_answer, frequency) values (?, ?, ?)
+				on conflict (letters) do update set is_answer = word.is_answer or excluded.is_answer,
+					frequency = coalesce(excluded.frequency, word.frequency), deleted_at = null
 				""",
-				words.stream().map(w -> new Object[] {w.word().key(), w.answer()}).toList());
+				words.stream().map(w -> new Object[] {w.word().key(), w.answer(), w.frequency()}).toList());
 	}
 
 	/** Soft delete. Past puzzles keep their word. Deleting an absent word changes nothing. */
@@ -56,7 +62,7 @@ public class WordRepository {
 	}
 
 	public Optional<StoredWord> findActive(Word word) {
-		return jdbc.sql("select id, letters, is_answer from word where letters = :letters and deleted_at is null")
+		return jdbc.sql("select id, letters, is_answer, frequency from word where letters = :letters and deleted_at is null")
 				.param("letters", word.key())
 				.query(WordRepository::map)
 				.optional();
@@ -64,7 +70,7 @@ public class WordRepository {
 
 	public List<StoredWord> list(Boolean answer, int page, int size) {
 		return jdbc.sql("""
-				select id, letters, is_answer from word
+				select id, letters, is_answer, frequency from word
 				where deleted_at is null and (cast(:answer as boolean) is null or is_answer = :answer)
 				order by letters
 				limit :size offset :offset
@@ -77,6 +83,7 @@ public class WordRepository {
 	}
 
 	public static StoredWord map(ResultSet rs, int row) throws SQLException {
-		return new StoredWord(rs.getLong("id"), Word.parse(rs.getString("letters")), rs.getBoolean("is_answer"));
+		return new StoredWord(rs.getLong("id"), Word.parse(rs.getString("letters")), rs.getBoolean("is_answer"),
+				rs.getObject("frequency", Double.class));
 	}
 }

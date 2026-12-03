@@ -3,8 +3,11 @@ package hu.szozsak.words;
 import hu.szozsak.domain.InvalidWordException;
 import hu.szozsak.domain.Letter;
 import hu.szozsak.domain.Word;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Positive;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -28,13 +31,15 @@ import org.springframework.web.bind.annotation.RestController;
 @Validated
 class WordAdminController {
 
-	record PutWordRequest(boolean answer) {
+	/** A null frequency keeps the stored one. */
+	record PutWordRequest(boolean answer, @Positive @DecimalMax("1") Double frequency) {
 	}
 
-	record WordView(String word, List<String> letters, boolean answer) {
+	record WordView(String word, List<String> letters, boolean answer, Double frequency) {
 
 		static WordView of(StoredWord stored) {
-			return new WordView(stored.word().text(), stored.word().letters().stream().map(Letter::text).toList(), stored.answer());
+			return new WordView(stored.word().text(), stored.word().letters().stream().map(Letter::text).toList(),
+					stored.answer(), stored.frequency());
 		}
 	}
 
@@ -52,8 +57,8 @@ class WordAdminController {
 
 	/** Creates or updates a word. Use '|' to split a compound, for example "pác|só". */
 	@PutMapping("/{word}")
-	WordView put(@PathVariable String word, @RequestBody PutWordRequest request) {
-		return WordView.of(words.put(Word.parse(word), request.answer()));
+	WordView put(@PathVariable String word, @Valid @RequestBody PutWordRequest request) {
+		return WordView.of(words.put(Word.parse(word), request.answer(), request.frequency()));
 	}
 
 	@DeleteMapping("/{word}")
@@ -71,8 +76,8 @@ class WordAdminController {
 	}
 
 	/**
-	 * One word per line. A line may end with a tab and "answer" to add it to the answer pool. Blank
-	 * lines and lines starting with '#' are skipped.
+	 * One word per line, tab-separated: the word, then optionally "answer" or "guess", then optionally
+	 * a frequency between 0 and 1. Blank lines and lines starting with '#' are skipped.
 	 */
 	@PostMapping(path = "/import", consumes = MediaType.TEXT_PLAIN_VALUE)
 	ImportResult importWords(@RequestBody String body) {
@@ -84,21 +89,43 @@ class WordAdminController {
 			if (line.isEmpty() || line.startsWith("#")) {
 				continue;
 			}
-			String[] fields = line.split("\t");
-			if (fields.length > 2 || (fields.length == 2 && !fields[1].strip().equals("answer"))) {
-				rejected.add(new RejectedLine(i + 1, line, "A második mező csak 'answer' lehet."));
-				continue;
-			}
 			try {
-				Word word = Word.parse(fields[0]);
-				boolean answer = fields.length == 2;
-				parsed.merge(word.key(), new StoredWord(0, word, answer),
-						(a, b) -> new StoredWord(0, a.word(), a.answer() || b.answer()));
+				StoredWord word = parseLine(line);
+				parsed.merge(word.word().key(), word, (a, b) -> new StoredWord(0, a.word(), a.answer() || b.answer(),
+						b.frequency() != null ? b.frequency() : a.frequency()));
 			} catch (InvalidWordException e) {
 				rejected.add(new RejectedLine(i + 1, line, e.getMessage()));
 			}
 		}
 		words.importAll(parsed.values());
 		return new ImportResult(parsed.size(), rejected);
+	}
+
+	private static StoredWord parseLine(String line) {
+		String[] fields = line.split("\t");
+		if (fields.length > 3) {
+			throw new InvalidWordException("Legfeljebb három mező lehet: szó, answer vagy guess, gyakoriság.");
+		}
+		Word word = Word.parse(fields[0]);
+		boolean answer = false;
+		if (fields.length >= 2) {
+			answer = switch (fields[1].strip()) {
+				case "answer" -> true;
+				case "guess" -> false;
+				default -> throw new InvalidWordException("A második mező 'answer' vagy 'guess' lehet.");
+			};
+		}
+		Double frequency = null;
+		if (fields.length == 3) {
+			try {
+				frequency = Double.parseDouble(fields[2].strip());
+			} catch (NumberFormatException e) {
+				throw new InvalidWordException("A gyakoriság nem szám: '" + fields[2].strip() + "'.");
+			}
+			if (!(frequency > 0 && frequency <= 1)) {
+				throw new InvalidWordException("A gyakoriság 0 és 1 közé esik.");
+			}
+		}
+		return new StoredWord(0, word, answer, frequency);
 	}
 }

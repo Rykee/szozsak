@@ -68,9 +68,9 @@ class GameApiTest {
 	@BeforeEach
 	void todaysAnswerIsTorna() {
 		jdbc.sql("truncate word, daily_puzzle, attempt restart identity cascade").update();
-		words.put(Word.parse("torna"), true);
+		words.put(Word.parse("torna"), true, null);
 		for (String guess : List.of("aorta", "kapta", "darab", "alapa", "harap", "asszony")) {
-			words.put(Word.parse(guess), false);
+			words.put(Word.parse(guess), false, null);
 		}
 		today = calendar.number(calendar.today());
 	}
@@ -109,10 +109,16 @@ class GameApiTest {
 	@Test
 	void rejectedGuessesDoNotUseAnAttempt() {
 		assertThat(attempt(1, today - 1, "k", "a", "p", "t", "a")).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("PUZZLE_EXPIRED");
-		assertThat(attempt(1, today, "k", "a", "p", "p", "a")).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("NOT_IN_WORD_LIST");
+		assertThat(attempt(1, today, "k", "a", "p", "t", "q")).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("NOT_IN_WORD_LIST");
 		assertThat(attempt(1, today, "k", "a", "p", "t", "ä")).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("INVALID_WORD");
 		assertThat(attempt(1, today, "k", "a", "p", "t")).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("INVALID_WORD");
 		assertThat(get(1)).bodyJson().extractingPath("$.attemptsLeft").isEqualTo(6);
+	}
+
+	@Test
+	void inflectedFormsKnownToHunspellAreValidGuesses() {
+		assertThat(attempt(1, today, "h", "á", "z", "a", "m")).hasStatusOk().bodyJson().extractingPath("$.attemptsLeft").isEqualTo(5);
+		assertThat(attempt(1, today, "p", "é", "t", "e", "r")).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("NOT_IN_WORD_LIST");
 	}
 
 	@Test
