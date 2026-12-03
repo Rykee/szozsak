@@ -244,8 +244,8 @@ Every live check runs against the real running service in its own worktree, with
 
 ### PR7: Activity shell
 - [ ] Depends on: PR5.
-- [ ] Files: `activity/**` (Vite, TypeScript, `@discord/embedded-app-sdk`), `.claude/skills/verify/**` from `/create-verification-skill`, a README section on the portal URL mappings and the dev tunnel.
-- [ ] Change: SDK `ready()`, then `authorize` with the `identify` scope, then `/api/auth/token`, then `authenticate`, then `GET /api/puzzle/today`. The page renders a read-only grid with restored attempts. In the portal, URL mappings send `/` to the Activity host and `/api` to the backend. Development uses a `cloudflared` tunnel.
+- [ ] Files: `activity/**` (Vite, TypeScript, `@discord/embedded-app-sdk`), `.claude/skills/verify/**` from `/create-verification-skill`, a README section on the portal URL mapping, the nginx server block, and the SSH tunnel.
+- [ ] Change: SDK `ready()`, then `authorize` with the `identify` scope, then `/api/auth/token`, then `authenticate`, then `GET /api/puzzle/today`. The page renders a read-only grid with restored attempts. In the portal, one URL mapping sends `/` to the Activity's domain on the operator's Oracle server. That server's nginx sends `/api/` to `127.0.0.1:18080` and everything else to `127.0.0.1:15173`, with WebSocket upgrade for Vite's hot reload. During development an SSH reverse tunnel from this PC (`ssh -N -R 18080:localhost:8080 -R 15173:localhost:5173 <server>`) carries those ports to the local backend and Vite dev server, so no cloudflared is needed.
 - [ ] Result: launching the Activity in a test server shows the empty grid, or your restored game.
 - [ ] Unit: the client tokenizer passes `shared/test-vectors.json` under Vitest.
 - [ ] Live: launch from the App Launcher in the Discord desktop client and in Discord on the web. Take a screenshot of each. The network log shows that all calls go through `/.proxy/api`.
@@ -263,7 +263,7 @@ Every live check runs against the real running service in its own worktree, with
 ### PR9: Deploy (pauses for your go)
 - [ ] Depends on: PR8.
 - [ ] Files: `backend/Dockerfile`, deploy config for the chosen host, production URL mappings documented in the README.
-- [ ] Change: run the backend and managed Postgres on one host, and the static Activity on the same host or a CDN.
+- [ ] Change: run the backend and Postgres on the operator's Oracle server behind the existing nginx, and serve the built Activity as static files from the same nginx. The URL mapping stays the same, and nginx points at the deployed service instead of the tunnel.
 - [ ] Live: play a full game in your real server from desktop and mobile.
 
 ### PR10: Share results (review-gated, optional)
@@ -275,4 +275,4 @@ Every live check runs against the real running service in its own worktree, with
 - Whether Activities launch from text channels and on mobile in your server is inferred from Discord's documentation. PR7's live check proves it.
 - The guess dictionary source and its license are open until you choose one.
 - How well physical-keyboard digraph merging works for compound words is a guess until the PR8 prototype.
-- The hosting choice is open until PR9.
+- The Oracle server's CPU architecture and free memory for Java 25 and Postgres are unchecked until PR9.
