@@ -269,7 +269,7 @@ Every live check runs against the real running service in its own worktree, with
 - [ ] Result: `docker compose --env-file .env up -d --build` in `deploy/` starts the stack.
 - [ ] Unit: the full test suite passes.
 - [ ] Live, local: the same compose file on this PC migrates a fresh database, imports words, picks a puzzle, and returns 401 without a token.
-- [ ] Live, server: after certbot issues the certificate and nginx loads the block, `https://szozsak.deaths-coffer.com/actuator/health` returns UP, and the admin API works through nginx.
+- [ ] Live, server: `https://szozsak.deaths-coffer.com/actuator/health` returns UP, and the admin API works through nginx. The certificate and nginx block were checked on 2026-12-03: TLS verifies, and nginx 1.18 answers 502 until the containers run.
 - [ ] Perf: idle memory fits the server. Measured locally: backend 234 MiB, Postgres 55 MiB.
 
 ### PR10: Share results (review-gated, optional)
