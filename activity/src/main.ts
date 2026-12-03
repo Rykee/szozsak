@@ -2,6 +2,7 @@ import "./style.css";
 import { ApiError, httpBackend, loggedOut } from "./api";
 import { createApp } from "./app";
 import { isInsideDiscord, login, noDiscord } from "./discord";
+import { installZoom } from "./zoom";
 
 const app = document.querySelector<HTMLElement>("#app");
 
@@ -21,4 +22,5 @@ async function start(app: HTMLElement): Promise<void> {
   }
 }
 
+installZoom(document.documentElement);
 if (app !== null) void start(app);

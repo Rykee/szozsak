@@ -1,5 +1,7 @@
 import { ApiError } from "./api";
 import { renderBoard } from "./board";
+import { renderEggDecor, showPageEgg } from "./egg-art";
+import { type Egg, EGG_GREETINGS, eggOf } from "./eggs";
 import type { Board } from "./game";
 import { backspace, collapseLast, letterCount, letterFromKey, lettersOf, type Row, typeLetter } from "./input";
 import { type KeyAction, keyMarks, renderKeyboard } from "./keyboard";
@@ -55,15 +57,23 @@ export function startPlay(root: HTMLElement, initial: Board, services: PlayServi
   // The keyboard shows a row's colors only once its tiles have flipped.
   let coloredAttempts = initial.attempts.length;
   let toastTimer: number | undefined;
+  // The easter egg of your guesses so far. It shows once its row has flipped, like the keyboard's colors.
+  let egg: Egg | null = null;
+  let drawn = false;
 
   const toast = document.createElement("div");
   toast.className = "toast";
   toast.setAttribute("role", "status");
   const boardHost = document.createElement("div");
+  // Holds the board and the egg's decoration, which is laid over the board's box and drawn around it.
+  const stage = document.createElement("div");
+  stage.className = "board-stage";
+  stage.append(boardHost);
   const status = document.createElement("p");
   status.className = "status";
   const keyboardHost = document.createElement("div");
-  root.replaceChildren(toast, boardHost, status, keyboardHost);
+  root.replaceChildren(toast, stage, status, keyboardHost);
+  signal.addEventListener("abort", () => showPageEgg(null), { once: true });
 
   function later(ms: number, action: () => void): void {
     window.setTimeout(() => {
@@ -79,6 +89,18 @@ export function startPlay(root: HTMLElement, initial: Board, services: PlayServi
     boardHost.replaceChildren(renderBoard(game, { current: row, revealRow, shake }));
     drawStatus();
     keyboardHost.replaceChildren(renderKeyboard(keyMarks(game.attempts.slice(0, coloredAttempts)), act));
+    drawEgg(eggOf(game.attempts.slice(0, coloredAttempts)));
+    drawn = true;
+  }
+
+  /** Dresses the board up for a new egg. One that appears after the first draw was just guessed, so it says hello. */
+  function drawEgg(next: Egg | null): void {
+    if (next === egg) return;
+    egg = next;
+    stage.querySelector(".egg-decor")?.remove();
+    if (next !== null) stage.append(renderEggDecor(next));
+    showPageEgg(next);
+    if (next !== null && drawn) say(EGG_GREETINGS[next]);
   }
 
   function say(message: string): void {
