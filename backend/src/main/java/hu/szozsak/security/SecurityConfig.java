@@ -35,7 +35,7 @@ public class SecurityConfig {
 				.authorizeHttpRequests(auth -> auth
 						.requestMatchers("/actuator/health").permitAll()
 						.requestMatchers("/api/admin/**").hasRole("ADMIN")
-						.requestMatchers("/api/auth/token").permitAll()
+						.requestMatchers("/api/auth/token", "/api/legal/*").permitAll()
 						.requestMatchers("/api/me", "/api/puzzle/**").hasRole("PLAYER")
 						.requestMatchers("/error").permitAll()
 						.anyRequest().denyAll())

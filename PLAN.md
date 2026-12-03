@@ -275,6 +275,12 @@ Every live check runs against the real running service in its own worktree, with
 - [ ] Depends on: PR8.
 - [ ] Change: the end screen posts `Szózsák #42 4/6` and a grid of green, yellow, and black square emoji to the channel.
 
+### PR11: Terms of service and privacy policy
+- [x] Depends on: PR6.
+- [x] Files: `backend/src/main/resources/legal/{terms,privacy}.html`, `LegalController.java`, `SecurityConfig.java`, `SZOZSAK_CONTACT` in `deploy/compose.yaml` and `deploy/.env.example`, tests.
+- [x] Change: the backend serves bilingual Hungarian and English pages at `/api/legal/terms` and `/api/legal/privacy` without login, for Discord app verification. The privacy policy states what the code stores: the Discord user ID and the guesses with their times. The access token stays in memory for at most 10 minutes. The contact paragraph shows `SZOZSAK_CONTACT` and is left out while it is blank.
+- [ ] Open: the operator sets `SZOZSAK_CONTACT` on the server.
+
 ## What stays unproven
 
 - Whether Activities launch from text channels and on mobile in your server is inferred from Discord's documentation. PR7's live check proves it.
