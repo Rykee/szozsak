@@ -7,6 +7,7 @@
  * ?mode=match            a match you host: share the code, press Indítás, simulated players guess
  * ?mode=match&role=guest a match someone else hosts (code ABCDE), which starts after a few seconds
  * ?mode=spectate         a running match you joined late, so you watch it (code GABOR)
+ * ?mode=history          the history screen, ?tab=daily for the daily tab
  *
  * ?answer=a|sz|t|a|l sets the daily answer, ?matchAnswer=... the match answer, ?limit=60 the match time
  * limit in seconds, ?instance=none turns off the channel (no match list, no invite button).
@@ -41,6 +42,8 @@ if (app !== null) {
   } else if (mode === "match") {
     const view = params.get("role") === "guest" ? backend.joinMatch("ABCDE") : backend.createMatch(instanceId);
     void view.then((match) => render({ kind: "match", view: match }));
+  } else if (mode === "history") {
+    render({ kind: "history", tab: params.get("tab") === "daily" ? "daily" : "matches" });
   } else if (mode === "spectate") {
     void backend.joinMatch("GABOR").then((match) => render({ kind: "match", view: match }));
   } else {
