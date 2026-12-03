@@ -297,6 +297,15 @@ h1 {
 .home { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; width: min(100%, 20rem); margin: 0 auto; padding-top: 1.5rem; justify-items: stretch; }
 .home-button { padding-block: 1rem; font-size: 1.05rem; }
 .home-divider { margin: 0.6rem 0 0; color: var(--muted); font-size: 0.85rem; }
+.open-matches { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; text-align: left; }
+.open-matches[hidden] { display: none; }
+.open-heading { margin: 0.4rem 0 0; color: var(--muted); font-size: 0.8rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.open-list { display: grid; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
+.open-match { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.5rem 0.5rem 0.8rem; border-radius: 0.5rem; background: #1f2724; }
+.open-text { display: grid; flex: 1; min-width: 0; line-height: 1.3; }
+.open-title { overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.open-detail { color: var(--muted); font-size: 0.8rem; }
+.open-action { flex: none; padding: 0.5rem 0.9rem; font-size: 0.9rem; }
 .join { display: flex; gap: 0.5rem; }
 .code-input {
   flex: 1;

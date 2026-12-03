@@ -9,6 +9,7 @@ import type { MatchStatus, MatchView, PlayingView } from "./match";
 import { renderOpponents } from "./opponents";
 import { InvalidResponse } from "./parse";
 import { startPlay } from "./play";
+import { sleep } from "./sleep";
 import { sound } from "./sound";
 
 export type MatchServices = {
@@ -24,20 +25,6 @@ const WAITING_NOTE = "Várakozás a többiekre…";
 
 /** A match only moves forward, so a response that arrives late never takes the screen back. */
 const ORDER: Record<MatchStatus, number> = { LOBBY: 0, PLAYING: 1, FINISHED: 2 };
-
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const timer = window.setTimeout(resolve, ms);
-    signal.addEventListener(
-      "abort",
-      () => {
-        window.clearTimeout(timer);
-        resolve();
-      },
-      { once: true },
-    );
-  });
-}
 
 function boardOf(view: MatchView): Board {
   if (view.you === null) throw new InvalidResponse("this match has no board for you");

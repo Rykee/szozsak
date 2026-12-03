@@ -1,22 +1,34 @@
 import { ApiError } from "./api";
 import { button, el } from "./dom";
-import { CODE_LENGTH, isCompleteCode, normalizeCode } from "./match-logic";
+import type { OpenMatch } from "./match";
+import { CODE_LENGTH, isCompleteCode, normalizeCode, openMatchLabel } from "./match-logic";
+import { sleep } from "./sleep";
 
 /** Each action navigates away on success and throws on failure. */
 export type HomeActions = {
   daily: () => Promise<void>;
   createMatch: () => Promise<void>;
   joinMatch: (code: string) => Promise<void>;
+  /** The open matches of this Activity instance, or null where there is no instance to list. */
+  openMatches: (() => Promise<OpenMatch[]>) | null;
 };
 
-/** The first screen after login: the daily puzzle, a new match, or a code to join one. */
-export function renderHome(root: HTMLElement, actions: HomeActions): void {
+export const OPEN_MATCHES_REFRESH_MS = 3000;
+
+/**
+ * The first screen after login: the daily puzzle, a new match, the matches already open in this channel,
+ * or a code to join one. The channel's list refreshes until signal aborts.
+ */
+export function renderHome(root: HTMLElement, actions: HomeActions, signal: AbortSignal): void {
   const home = el("div", "home");
   const error = el("p", "form-error");
   error.setAttribute("role", "alert");
+  let busy = false;
 
   const daily = button("Napi feladvány", "primary home-button", () => void run(actions.daily()));
   const create = button("Új többjátékos játék", "primary secondary home-button", () => void run(actions.createMatch()));
+  const open = el("section", "open-matches");
+  open.hidden = true;
 
   const code = el("input", "code-input");
   code.type = "text";
@@ -43,18 +55,58 @@ export function renderHome(root: HTMLElement, actions: HomeActions): void {
     if (isCompleteCode(code.value)) void run(actions.joinMatch(code.value));
   });
 
+  function setBusy(next: boolean): void {
+    busy = next;
+    for (const control of controls) control.disabled = next;
+    join.disabled = next || !isCompleteCode(code.value);
+    for (const row of open.querySelectorAll("button")) row.disabled = next;
+  }
+
   async function run(action: Promise<void>): Promise<void> {
     error.textContent = "";
-    for (const control of controls) control.disabled = true;
+    setBusy(true);
     try {
       await action;
     } catch (failure) {
       error.textContent = failure instanceof ApiError ? failure.message : "Nem sikerült a kérés. Próbáld újra később.";
-      for (const control of controls) control.disabled = false;
-      join.disabled = !isCompleteCode(code.value);
+      setBusy(false);
     }
   }
 
-  home.append(daily, create, el("p", "home-divider", "vagy csatlakozz egy játékhoz"), form, error);
+  function drawOpenMatches(matches: readonly OpenMatch[]): void {
+    open.hidden = matches.length === 0;
+    const list = el("ul", "open-list");
+    for (const match of matches) {
+      const label = openMatchLabel(match);
+      const item = el("li", "open-match");
+      const text = el("div", "open-text");
+      text.append(el("span", "open-title", label.title), el("span", "open-detail", label.detail));
+      const action = button(label.action, "primary open-action", () => void run(actions.joinMatch(match.code)));
+      action.disabled = busy;
+      item.append(text, action);
+      list.append(item);
+    }
+    open.replaceChildren(el("h2", "open-heading", "Játékok ebben a csatornában"), list);
+  }
+
+  async function keepListed(load: () => Promise<OpenMatch[]>): Promise<void> {
+    let shown = "";
+    while (!signal.aborted) {
+      try {
+        const matches = await load();
+        const key = JSON.stringify(matches);
+        if (!signal.aborted && key !== shown) {
+          shown = key;
+          drawOpenMatches(matches);
+        }
+      } catch {
+        // The list is a convenience. The next refresh tries again.
+      }
+      await sleep(OPEN_MATCHES_REFRESH_MS, signal);
+    }
+  }
+
+  home.append(daily, create, open, el("p", "home-divider", "vagy csatlakozz egy játékhoz"), form, error);
   root.replaceChildren(home);
+  if (actions.openMatches !== null) void keepListed(actions.openMatches);
 }

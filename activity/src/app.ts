@@ -3,6 +3,7 @@ import { startDaily } from "./daily";
 import type { GameView } from "./game";
 import { renderHeader, soundButton, statsButton } from "./header";
 import { renderHome } from "./home";
+import type { DiscordContext } from "./discord";
 import type { MatchView } from "./match";
 import { startMatch } from "./match-screen";
 
@@ -15,7 +16,8 @@ export type Screen =
   | { kind: "match"; view: MatchView };
 
 /** Draws screens into app. Showing a screen first stops everything the previous one started. */
-export function createApp(app: HTMLElement, backend: Backend): (screen: Screen) => void {
+export function createApp(app: HTMLElement, backend: Backend, discord: DiscordContext): (screen: Screen) => void {
+  const { instanceId } = discord;
   let leaving = new AbortController();
 
   function render(screen: Screen): void {
@@ -41,11 +43,16 @@ export function createApp(app: HTMLElement, backend: Backend): (screen: Screen) 
         body.textContent = screen.message;
         break;
       case "home":
-        renderHome(body, {
-          daily: async () => render({ kind: "daily", game: await backend.today() }),
-          createMatch: async () => render({ kind: "match", view: await backend.createMatch(null) }),
-          joinMatch: async (code) => render({ kind: "match", view: await backend.joinMatch(code) }),
-        });
+        renderHome(
+          body,
+          {
+            daily: async () => render({ kind: "daily", game: await backend.today() }),
+            createMatch: async () => render({ kind: "match", view: await backend.createMatch(instanceId) }),
+            joinMatch: async (code) => render({ kind: "match", view: await backend.joinMatch(code) }),
+            openMatches: instanceId === null ? null : () => backend.instanceMatches(instanceId),
+          },
+          signal,
+        );
         header.actions.append(soundButton());
         break;
       case "daily": {
