@@ -11,6 +11,7 @@ import hu.szozsak.match.Match.Entry;
 import hu.szozsak.match.Match.Standing;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.time.Duration;
 import java.util.List;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -18,12 +19,17 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 class MatchController {
 
 	record AttemptRequest(@NotNull List<String> letters) {
+	}
+
+	/** The Discord Activity instance the match is created in. Both the body and the id are optional. */
+	record CreateRequest(@Size(max = 200) String instanceId) {
 	}
 
 	/** The caller's own board: the daily game's fields without the puzzle number. The answer shows once the caller sees all. */
@@ -53,14 +59,21 @@ class MatchController {
 	}
 
 	private final MatchService matches;
+	private final MatchListings listings;
 
-	MatchController(MatchService matches) {
+	MatchController(MatchService matches, MatchListings listings) {
 		this.matches = matches;
+		this.listings = listings;
 	}
 
 	@PostMapping("/api/matches")
-	MatchView create(@AuthenticationPrincipal DiscordUser user) {
-		return view(matches.create(user), user);
+	MatchView create(@AuthenticationPrincipal DiscordUser user, @Valid @RequestBody(required = false) CreateRequest request) {
+		return view(matches.create(user, request == null ? null : request.instanceId()), user);
+	}
+
+	@GetMapping("/api/matches")
+	List<MatchListings.OpenMatch> openMatches(@RequestParam String instance) {
+		return listings.openIn(instance);
 	}
 
 	@PostMapping("/api/matches/{code}/players")

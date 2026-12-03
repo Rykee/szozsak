@@ -86,16 +86,20 @@ public class MatchService {
 		return maxPlayers;
 	}
 
-	/** Picks the answer and a free code, and the host joins. */
+	/**
+	 * Picks the answer and a free code, and the host joins. The instance is the Discord Activity
+	 * instance the client says it is in, null for none. Nothing verifies it.
+	 */
 	@Transactional
-	public Snapshot create(DiscordUser host) {
+	public Snapshot create(DiscordUser host, String instanceId) {
 		Instant now = clock.instant();
+		String instance = instanceId == null || instanceId.isBlank() ? null : instanceId.strip();
 		long wordId = pickAnswerWord();
 		for (int tries = 0; tries < CODE_TRIES; tries++) {
 			MatchCode code = MatchCode.random();
 			Optional<Long> id = jdbc.sql("""
-					insert into match (code, word_id, host_id, created_at)
-					values (:code, :word, :host, :now)
+					insert into match (code, word_id, host_id, created_at, discord_instance_id)
+					values (:code, :word, :host, :now, :instance)
 					on conflict (code) do nothing
 					returning id
 					""")
@@ -103,6 +107,7 @@ public class MatchService {
 					.param("word", wordId)
 					.param("host", host.id().snowflake())
 					.param("now", utc(now))
+					.param("instance", instance)
 					.query(Long.class)
 					.optional();
 			if (id.isPresent()) {
@@ -248,6 +253,11 @@ public class MatchService {
 				.update();
 	}
 
+	/** Reads a match without a lock and without checking who asks. For listings that pick what to show. */
+	Optional<Match> load(MatchCode code, Instant now) {
+		return find(code, now, false).map(Stored::match);
+	}
+
 	/** A malformed code is a match that does not exist. */
 	private Stored require(String typedCode, Instant now, boolean lock) {
 		return MatchCode.parse(typedCode)
@@ -307,7 +317,7 @@ public class MatchService {
 		});
 	}
 
-	private static OffsetDateTime utc(Instant instant) {
+	static OffsetDateTime utc(Instant instant) {
 		return OffsetDateTime.ofInstant(instant, ZoneOffset.UTC);
 	}
 

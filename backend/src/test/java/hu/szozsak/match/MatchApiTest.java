@@ -110,6 +110,84 @@ class MatchApiTest {
 	}
 
 	@Test
+	void theInstanceListShowsOnlyTheOpenMatchesOfThatInstanceNewestFirst() {
+		String older = code(createIn(1, "instance-a"));
+		CLOCK.advance(Duration.ofSeconds(1));
+		String other = code(createIn(2, "instance-b"));
+		String none = code(post(3, "/api/matches"));
+		CLOCK.advance(Duration.ofSeconds(1));
+		String newer = code(createIn(4, "instance-a"));
+		post(5, "/api/matches/" + newer + "/players");
+		assertThat(other).isNotEqualTo(none);
+
+		MvcTestResult list = instanceList("instance-a");
+		assertThat(list).hasStatusOk().bodyJson().isStrictlyEqualTo("""
+				[{"code": "%s", "hostName": "Player 4", "status": "LOBBY", "players": 2},
+				 {"code": "%s", "hostName": "Player 1", "status": "LOBBY", "players": 1}]
+				""".formatted(newer, older));
+		assertThat(read(instanceList("instance-b"), "$[*].code")).isEqualTo(List.of(other));
+		assertThat(read(instanceList("unknown"), "$.length()")).isEqualTo(0);
+		assertThat(read(instanceList(""), "$.length()")).isEqualTo(0);
+	}
+
+	@Test
+	void theInstanceListShowsStartedMatchesAsPlayingAndHidesFinishedOnes() {
+		String playing = code(createIn(1, "instance-a"));
+		post(2, "/api/matches/" + playing + "/players");
+		post(1, "/api/matches/" + playing + "/start");
+		attempt(1, playing, "t", "o", "r", "n", "a");
+		post(7, "/api/matches/" + playing + "/players");
+		String done = code(createIn(3, "instance-a"));
+		post(3, "/api/matches/" + done + "/start");
+		attempt(3, done, "t", "o", "r", "n", "a");
+		String timedOut = code(createIn(4, "instance-a"));
+		post(4, "/api/matches/" + timedOut + "/start");
+
+		MvcTestResult list = instanceList("instance-a");
+		assertThat(read(list, "$[*].code")).isEqualTo(List.of(timedOut, playing));
+		assertThat(read(list, "$[*].status")).isEqualTo(List.of("PLAYING", "PLAYING"));
+		assertThat(read(list, "$[1].players")).isEqualTo(2);
+
+		CLOCK.advance(Duration.ofMinutes(10));
+		assertThat(read(instanceList("instance-a"), "$.length()")).isEqualTo(0);
+	}
+
+	@Test
+	void theInstanceListLeavesOutMatchesOlderThanSixHours() {
+		String stale = code(createIn(1, "instance-a"));
+		CLOCK.advance(Duration.ofHours(6).minusSeconds(1));
+		assertThat(read(instanceList("instance-a"), "$[*].code")).isEqualTo(List.of(stale));
+		CLOCK.advance(Duration.ofSeconds(1));
+		assertThat(read(instanceList("instance-a"), "$.length()")).isEqualTo(0);
+		String fresh = code(createIn(2, "instance-a"));
+		assertThat(read(instanceList("instance-a"), "$[*].code")).isEqualTo(List.of(fresh));
+	}
+
+	@Test
+	void theInstanceListHoldsAtMostTenMatches() {
+		List<String> fresh = new ArrayList<>();
+		for (int i = 0; i < 12; i++) {
+			CLOCK.advance(Duration.ofSeconds(1));
+			fresh.add(code(createIn(2, "instance-a")));
+		}
+		MvcTestResult list = instanceList("instance-a");
+		assertThat(read(list, "$.length()")).isEqualTo(10);
+		assertThat(read(list, "$[*].code")).isEqualTo(fresh.reversed().subList(0, 10));
+	}
+
+	@Test
+	void anInstanceIsOptionalWhenCreating() {
+		assertThat(post(1, "/api/matches")).hasStatusOk();
+		assertThat(mvc.post().uri("/api/matches").header("Authorization", "Bearer player-1")
+				.contentType(MediaType.APPLICATION_JSON).content("{}").exchange()).hasStatusOk();
+		assertThat(mvc.post().uri("/api/matches").header("Authorization", "Bearer player-1")
+				.contentType(MediaType.APPLICATION_JSON).content("{\"instanceId\": null}").exchange()).hasStatusOk();
+		assertThat(mvc.post().uri("/api/matches").header("Authorization", "Bearer player-1")
+				.contentType(MediaType.APPLICATION_JSON).content("{\"instanceId\": \"  \"}").exchange()).hasStatusOk();
+		assertThat(jdbc.sql("select count(*) from match where discord_instance_id is null").query(Integer.class).single()).isEqualTo(4);
+	}
+
+	@Test
 	void theDisplayNameFallsBackToTheUsername() {
 		MvcTestResult created = mvc.post().uri("/api/matches").header("Authorization", "Bearer good-token").exchange();
 		assertThat(read(created, "$.players[0].name")).isEqualTo("tester");
@@ -563,6 +641,15 @@ class MatchApiTest {
 
 	private MvcTestResult post(int player, String uri) {
 		return mvc.post().uri(uri).header("Authorization", "Bearer player-" + player).exchange();
+	}
+
+	private MvcTestResult createIn(int player, String instanceId) {
+		return mvc.post().uri("/api/matches").header("Authorization", "Bearer player-" + player)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"instanceId\": \"%s\"}".formatted(instanceId)).exchange();
+	}
+
+	private MvcTestResult instanceList(String instanceId) {
+		return mvc.get().uri("/api/matches").queryParam("instance", instanceId).header("Authorization", "Bearer player-9").exchange();
 	}
 
 	private MvcTestResult get(int player, String code) {
