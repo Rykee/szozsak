@@ -2,6 +2,7 @@ package hu.szozsak.match;
 
 import static hu.szozsak.match.MatchRejectedException.Reason.INVALID_REACTION;
 import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_FULL;
+import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_NOT_FINISHED;
 import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_NOT_FOUND;
 import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_NOT_STARTED;
 import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_OVER;
@@ -46,8 +47,15 @@ public class MatchService {
 	public record ReactionEvent(long id, String name, Reaction reaction) {
 	}
 
-	/** A match as it stands at one moment, with the reactions of the last {@link #REACTION_WINDOW}, oldest first. */
-	public record Snapshot(Match match, Instant now, List<ReactionEvent> reactions) {
+	/** The match someone started to play again, and who hosts it. */
+	public record Rematch(MatchCode code, String hostName) {
+	}
+
+	/**
+	 * A match as it stands at one moment, with the reactions of the last {@link #REACTION_WINDOW}, oldest
+	 * first, and the follow-up match if there is one.
+	 */
+	public record Snapshot(Match match, Instant now, List<ReactionEvent> reactions, Optional<Rematch> rematch) {
 
 		public MatchStatus status() {
 			return match.status(now);
@@ -103,12 +111,17 @@ public class MatchService {
 	public Snapshot create(DiscordUser host, String instanceId) {
 		Instant now = clock.instant();
 		String instance = instanceId == null || instanceId.isBlank() ? null : instanceId.strip();
+		return snapshot(insertMatch(host, now, instance, null), now);
+	}
+
+	/** Inserts a match with a free code, and the host joins it. {@code rematchOf} is the match this one follows, or null. */
+	private MatchCode insertMatch(DiscordUser host, Instant now, String instance, Long rematchOf) {
 		long wordId = pickAnswerWord();
 		for (int tries = 0; tries < CODE_TRIES; tries++) {
 			MatchCode code = MatchCode.random();
 			Optional<Long> id = jdbc.sql("""
-					insert into match (code, word_id, host_id, created_at, discord_instance_id)
-					values (:code, :word, :host, :now, :instance)
+					insert into match (code, word_id, host_id, created_at, discord_instance_id, rematch_of)
+					values (:code, :word, :host, :now, :instance, :rematchOf)
 					on conflict (code) do nothing
 					returning id
 					""")
@@ -117,11 +130,12 @@ public class MatchService {
 					.param("host", host.id().snowflake())
 					.param("now", utc(now))
 					.param("instance", instance)
+					.param("rematchOf", rematchOf)
 					.query(Long.class)
 					.optional();
 			if (id.isPresent()) {
 				addPlayer(id.get(), host, now);
-				return snapshot(code, now);
+				return code;
 			}
 		}
 		throw new IllegalStateException("No free match code after " + CODE_TRIES + " tries.");
@@ -134,7 +148,10 @@ public class MatchService {
 	@Transactional
 	public Snapshot join(DiscordUser user, String typedCode) {
 		Instant now = clock.instant();
-		Stored stored = require(typedCode, now, true);
+		return joinLocked(user, require(typedCode, now, true), now);
+	}
+
+	private Snapshot joinLocked(DiscordUser user, Stored stored, Instant now) {
 		Match match = stored.match();
 		if (match.roleOf(user.id()).isPresent()) {
 			return snapshot(stored, now);
@@ -298,12 +315,59 @@ public class MatchService {
 				.update();
 	}
 
+	/**
+	 * Plays again with the same people. The first member to ask creates the follow-up and hosts it, in
+	 * the same instance. Everyone after joins it under the normal join rules. Nobody is added unasked.
+	 * The old match's row is locked, and the unique rematch_of column backs that up: a match never has
+	 * two follow-ups.
+	 */
+	@Transactional
+	public Snapshot rematch(DiscordUser user, String typedCode) {
+		Instant now = clock.instant();
+		Stored old = require(typedCode, now, true);
+		if (old.match().roleOf(user.id()).isEmpty()) {
+			throw new MatchRejectedException(NOT_IN_MATCH);
+		}
+		if (old.match().status(now) != MatchStatus.FINISHED) {
+			throw new MatchRejectedException(MATCH_NOT_FINISHED);
+		}
+		Optional<MatchCode> existing = followUpCode(old.id());
+		if (existing.isPresent()) {
+			return joinLocked(user, find(existing.get(), now, true).orElseThrow(), now);
+		}
+		String instance = jdbc.sql("select discord_instance_id from match where id = :id")
+				.param("id", old.id())
+				.query(String.class)
+				.optional()
+				.orElse(null);
+		return snapshot(insertMatch(user, now, instance, old.id()), now);
+	}
+
+	private Optional<MatchCode> followUpCode(long matchId) {
+		return jdbc.sql("select code from match where rematch_of = :id")
+				.param("id", matchId)
+				.query((rs, row) -> new MatchCode(rs.getString("code")))
+				.optional();
+	}
+
 	private Snapshot snapshot(MatchCode code, Instant now) {
 		return snapshot(find(code, now, false).orElseThrow(), now);
 	}
 
 	private Snapshot snapshot(Stored stored, Instant now) {
-		return new Snapshot(stored.match(), now, reactions(stored.id(), now));
+		return new Snapshot(stored.match(), now, reactions(stored.id(), now), rematch(stored.id()));
+	}
+
+	/** The follow-up match and its host's name, once someone has started it. */
+	private Optional<Rematch> rematch(long matchId) {
+		return jdbc.sql("""
+				select f.code, p.display_name
+				from match f join match_player p on p.match_id = f.id and p.discord_user_id = f.host_id
+				where f.rematch_of = :id
+				""")
+				.param("id", matchId)
+				.query((rs, row) -> new Rematch(new MatchCode(rs.getString("code")), rs.getString("display_name")))
+				.optional();
 	}
 
 	/** The newest reactions of the window, oldest first. The sender's name is the one they joined with. */

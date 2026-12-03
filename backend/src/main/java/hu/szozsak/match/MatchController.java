@@ -62,7 +62,11 @@ class MatchController {
 	 */
 	record MatchView(String code, MatchStatus status, MatchRole role, boolean youAreHost, int maxPlayers,
 			long timeLimitSeconds, Long remainingMs, BoardView you, List<PlayerView> players,
-			List<SpectatorView> spectators, AnswerView answer, List<ReactionView> reactions) {
+			List<SpectatorView> spectators, AnswerView answer, List<ReactionView> reactions, RematchView rematch) {
+	}
+
+	/** The follow-up match, set once someone has pressed play again. */
+	record RematchView(String code, String hostName) {
 	}
 
 	private final MatchService matches;
@@ -102,6 +106,11 @@ class MatchController {
 	MatchView react(@AuthenticationPrincipal DiscordUser user, @PathVariable String code,
 			@RequestBody ReactionRequest request) {
 		return view(matches.react(user, code, request.emoji()), user);
+	}
+
+	@PostMapping("/api/matches/{code}/rematch")
+	MatchView rematch(@AuthenticationPrincipal DiscordUser user, @PathVariable String code) {
+		return view(matches.rematch(user, code), user);
 	}
 
 	@PostMapping("/api/matches/{code}/attempts")
@@ -154,7 +163,8 @@ class MatchController {
 				answer,
 				snapshot.reactions().stream()
 						.map(event -> new ReactionView(event.id(), event.name(), event.reaction().emoji()))
-						.toList());
+						.toList(),
+				snapshot.rematch().map(rematch -> new RematchView(rematch.code().value(), rematch.hostName())).orElse(null));
 	}
 
 	private static BoardView board(Game game, AnswerView answer) {
