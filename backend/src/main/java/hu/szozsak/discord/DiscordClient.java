@@ -2,6 +2,7 @@ package hu.szozsak.discord;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import hu.szozsak.domain.DiscordUser;
 import hu.szozsak.domain.DiscordUserId;
 import java.time.Duration;
 import java.util.Optional;
@@ -21,13 +22,19 @@ public class DiscordClient {
 	record TokenResponse(String access_token) {
 	}
 
-	record UserResponse(String id) {
+	record UserResponse(String id, String username, String global_name) {
+
+		/** The name players see: the global name when set, else the username. */
+		DiscordUser toUser() {
+			String name = global_name != null && !global_name.isBlank() ? global_name : username;
+			return new DiscordUser(DiscordUserId.parse(id), name == null || name.isBlank() ? "Játékos" : name);
+		}
 	}
 
 	private final RestClient http;
 	private final String clientId;
 	private final String clientSecret;
-	private final Cache<String, DiscordUserId> users = Caffeine.newBuilder()
+	private final Cache<String, DiscordUser> users = Caffeine.newBuilder()
 			.expireAfterWrite(Duration.ofMinutes(10))
 			.maximumSize(10_000)
 			.build();
@@ -65,8 +72,8 @@ public class DiscordClient {
 	}
 
 	/** The token's user, or empty when Discord rejects the token. Successes are cached for 10 minutes. */
-	public Optional<DiscordUserId> resolve(String accessToken) {
-		DiscordUserId cached = users.getIfPresent(accessToken);
+	public Optional<DiscordUser> resolve(String accessToken) {
+		DiscordUser cached = users.getIfPresent(accessToken);
 		if (cached != null) {
 			return Optional.of(cached);
 		}
@@ -75,9 +82,9 @@ public class DiscordClient {
 					.header("Authorization", "Bearer " + accessToken)
 					.retrieve()
 					.body(UserResponse.class);
-			DiscordUserId id = DiscordUserId.parse(user.id());
-			users.put(accessToken, id);
-			return Optional.of(id);
+			DiscordUser resolved = user.toUser();
+			users.put(accessToken, resolved);
+			return Optional.of(resolved);
 		} catch (HttpClientErrorException e) {
 			return Optional.empty();
 		} catch (RestClientException e) {

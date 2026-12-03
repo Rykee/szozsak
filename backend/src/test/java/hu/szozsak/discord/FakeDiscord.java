@@ -9,7 +9,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * A stand-in for the Discord API. Code "good-code" exchanges for token "good-token", which
- * belongs to user 80351110224678912. Token "player-N" belongs to user N. Token "broken-token"
+ * belongs to user 80351110224678912, who has only a username, "tester". Token "player-N" belongs to
+ * user N, whose global name is "Player N" and username "player-N". Token "broken-token"
  * makes Discord answer 500.
  */
 public final class FakeDiscord {
@@ -33,7 +34,8 @@ public final class FakeDiscord {
 			if ("Bearer good-token".equals(auth)) {
 				respond(exchange, 200, "{\"id\":\"" + USER_ID + "\",\"username\":\"tester\"}");
 			} else if (auth != null && auth.matches("Bearer player-\\d+")) {
-				respond(exchange, 200, "{\"id\":\"" + auth.substring("Bearer player-".length()) + "\"}");
+				String n = auth.substring("Bearer player-".length());
+				respond(exchange, 200, "{\"id\":\"" + n + "\",\"username\":\"player-" + n + "\",\"global_name\":\"Player " + n + "\"}");
 			} else if ("Bearer broken-token".equals(auth)) {
 				respond(exchange, 500, "{}");
 			} else {
