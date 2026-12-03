@@ -139,7 +139,8 @@ export function startMatch(root: HTMLElement, clock: HTMLElement, initial: Match
     const own = el("div", "own-host");
     const other = el("div", "other-host");
     const column = el("div", "match-board");
-    column.append(own, other);
+    // On a wide screen the reactions belong under the board, not centered under the whole match.
+    column.append(own, other, bar.element);
     const layout = el("div", "match-play");
     layout.append(side, column);
     stage.replaceChildren(layout);
@@ -239,6 +240,8 @@ export function startMatch(root: HTMLElement, clock: HTMLElement, initial: Match
   function draw(): void {
     stageEnd.abort();
     stageEnd = new AbortController();
+    // Out of the running-match layout and back under the stage, unless that layout takes it again.
+    root.insertBefore(bar.element, floats.element);
     switch (view.status) {
       case "LOBBY":
         drawLobby(view);
