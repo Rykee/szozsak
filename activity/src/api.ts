@@ -1,4 +1,5 @@
 import { type GameView, parseGameView, parseStats, type Stats } from "./game";
+import { type MatchView, parseMatchView } from "./match";
 
 /** An error response from the backend, with its code such as GAME_OVER. */
 export class ApiError extends Error {
@@ -51,4 +52,36 @@ export async function submitAttempt(accessToken: string, puzzleNumber: number, l
 
 export async function fetchStats(accessToken: string): Promise<Stats> {
   return parseStats(await request("/api/stats", { headers: { Authorization: `Bearer ${accessToken}` } }));
+}
+
+function matchPath(code: string, rest = ""): string {
+  return `/api/matches/${encodeURIComponent(code)}${rest}`;
+}
+
+function authorized(accessToken: string, method = "GET", body?: unknown): RequestInit {
+  const headers: Record<string, string> = { Authorization: `Bearer ${accessToken}` };
+  if (body === undefined) return { method, headers };
+  return { method, headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(body) };
+}
+
+/** Creates a match with the caller as its host. */
+export async function createMatch(accessToken: string): Promise<MatchView> {
+  return parseMatchView(await request("/api/matches", authorized(accessToken, "POST")));
+}
+
+/** Joins a match by code. Joining a match you are already in just returns it. */
+export async function joinMatch(accessToken: string, code: string): Promise<MatchView> {
+  return parseMatchView(await request(matchPath(code, "/players"), authorized(accessToken, "POST")));
+}
+
+export async function startMatch(accessToken: string, code: string): Promise<MatchView> {
+  return parseMatchView(await request(matchPath(code, "/start"), authorized(accessToken, "POST")));
+}
+
+export async function fetchMatch(accessToken: string, code: string): Promise<MatchView> {
+  return parseMatchView(await request(matchPath(code), authorized(accessToken)));
+}
+
+export async function submitMatchAttempt(accessToken: string, code: string, letters: readonly string[]): Promise<MatchView> {
+  return parseMatchView(await request(matchPath(code, "/attempts"), authorized(accessToken, "POST", { letters })));
 }
