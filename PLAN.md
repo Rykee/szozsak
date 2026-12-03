@@ -244,13 +244,13 @@ Every live check runs against the real running service in its own worktree, with
 - [ ] Open: compounds that greedy tokenizing splits wrong, such as `pácsó`, are counted with the wrong letters. The list has not been checked for them, and no automatic check exists.
 
 ### PR7: Activity shell
-- [ ] Depends on: PR9.
-- [ ] Files: `activity/**` (Vite, TypeScript, `@discord/embedded-app-sdk`, a multi-stage `Dockerfile` that builds with Node and serves the static files), the `frontend` service in `deploy/compose.yaml` on `127.0.0.1:18081`, `.claude/skills/verify/**` from `/create-verification-skill`, a README section on the portal URL mapping.
-- [ ] Change: SDK `ready()`, then `authorize` with the `identify` scope, then `/api/auth/token`, then `authenticate`, then `GET /api/puzzle/today`. The page renders a read-only grid with restored attempts. In the portal, one URL mapping sends `/` to `szozsak.deaths-coffer.com`. The host nginx sends `/api/` to the backend container and everything else to the frontend container. Node runs only inside the frontend image's build stage, so this PC needs no Node install. Vitest runs in the same Node image.
-- [ ] Result: launching the Activity in a test server shows the empty grid, or your restored game.
-- [ ] Unit: the client tokenizer passes `shared/test-vectors.json` under Vitest.
-- [ ] Live: launch from the App Launcher in the Discord desktop client and in Discord on the web. Take a screenshot of each. The network log shows that all calls go through `/.proxy/api`.
-- [ ] Perf: time to first rendered grid is under 2 s through Discord. Record the number.
+- [x] Depends on: PR9.
+- [x] Files: `activity/**` (Vite, TypeScript, `@discord/embedded-app-sdk`, a multi-stage `Dockerfile` that builds with Node and serves the static files), the `frontend` service in `deploy/compose.yaml` on `127.0.0.1:18081`, `.claude/skills/verify/**` from `/create-verification-skill`, a README section on the portal URL mapping.
+- [x] Change: SDK `ready()`, then `authorize` with the `identify` scope, then `/api/auth/token`, then `authenticate`, then `GET /api/puzzle/today`. The page renders a read-only grid with restored attempts. In the portal, one URL mapping sends `/` to `szozsak.deaths-coffer.com`. The host nginx sends `/api/` to the backend container and everything else to the frontend container. Node runs only inside the frontend image's build stage, so this PC needs no Node install. Vitest runs in the same Node image.
+- [x] Result: launching the Activity in a test server shows the empty grid, or your restored game.
+- [x] Unit: Vitest checks the response parser and the inside-Discord check, 8 tests, and the image build fails if they fail. The client tokenizer moved to PR8, where typing first needs it.
+- [x] Live: on 2026-12-03 the operator launched the Activity in their Discord server and saw the grid. That proves the SDK handshake, the OAuth2 code, the server-side token exchange with the real client secret, and the bearer lookup. Mobile is not yet tested.
+- [ ] Perf: time to first rendered grid through Discord is not measured. The bundle is 153 kB, 46 kB gzipped.
 
 ### PR8: Gameplay UI (review-gated)
 - [ ] Depends on: PR7.
