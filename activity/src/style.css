@@ -9,7 +9,7 @@
   --grey: #4c5551;
   color-scheme: dark;
   /* Height of everything but the board: header, status line, keyboard, padding. */
-  --chrome-height: 27rem;
+  --chrome-height: 29rem;
 }
 
 * { box-sizing: border-box; }
@@ -46,7 +46,7 @@ h1 {
 .logo { width: 2.75rem; height: 2.75rem; border-radius: 0.6rem; }
 .puzzle-number { color: var(--muted); font-weight: 600; }
 
-.screen { padding-top: 1.5rem; text-align: center; line-height: 1.5; }
+.screen { padding-top: 0.5rem; text-align: center; line-height: 1.5; }
 .screen--error { color: #ff8a80; }
 .links a { color: var(--muted); }
 
@@ -90,25 +90,23 @@ h1 {
 
 .status { margin-top: 1rem; color: var(--muted); font-weight: 600; }
 
-.screen { position: relative; }
 
+/* A fixed slot above the board, so a message never covers the tiles or shifts them. */
 .toast {
-  position: absolute;
-  top: 0.5rem;
-  left: 50%;
-  transform: translate(-50%, -0.5rem);
-  padding: 0.5rem 0.9rem;
-  border-radius: 0.4rem;
-  background: var(--text);
-  color: var(--bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.4rem;
+  margin-bottom: 0.4rem;
+  color: var(--text);
+  font-size: 0.9rem;
   font-weight: 700;
+  line-height: 1.2;
   opacity: 0;
-  pointer-events: none;
-  transition: opacity 150ms, transform 150ms;
-  z-index: 1;
+  transition: opacity 150ms;
 }
 
-.toast--visible { opacity: 1; transform: translate(-50%, 0); }
+.toast--visible { opacity: 1; }
 
 .tile--reveal {
   animation: flip var(--flip-ms, 500ms) ease-in-out backwards;
@@ -174,17 +172,18 @@ h1 {
 .key:active { filter: brightness(1.2); }
 
 @media (max-height: 700px) {
-  :root { --chrome-height: 23rem; }
+  :root { --chrome-height: 25rem; }
   main { padding-top: 0.5rem; }
   header { padding-bottom: 0.4rem; }
-  .screen { padding-top: 0.75rem; }
+  .screen { padding-top: 0.25rem; }
+  .toast { height: 2.1rem; margin-bottom: 0.25rem; font-size: 0.8rem; }
   .status { margin-top: 0.5rem; min-height: 1.2em; }
   .key { height: 2.5rem; }
   .keyboard { gap: 0.3rem; margin-top: 0.5rem; }
 }
 
 @media (max-height: 600px) {
-  :root { --chrome-height: 20rem; }
+  :root { --chrome-height: 22rem; }
   .key { height: 2.1rem; }
   .keyboard { gap: 0.25rem; }
 }
