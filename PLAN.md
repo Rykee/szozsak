@@ -94,12 +94,12 @@ The throwaway prototype is at `C:\Users\Mark\AppData\Local\Temp\claude\19944951a
 
 ```sql
 create table word (
-  id          bigserial primary key,
-  surface     text   not null unique,                 -- 'pácsó'
-  letters     text[] not null unique check (cardinality(letters) = 5),  -- {p,á,c,s,ó}
-  is_answer   boolean not null default false,          -- false: valid guess only
+  id          bigserial   primary key,
+  letters     text        not null unique,             -- 'p|á|c|s|ó', read back by Word.parse
+  is_answer   boolean     not null default false,      -- false: valid guess only
   created_at  timestamptz not null default now(),
-  deleted_at  timestamptz                               -- soft delete keeps past puzzles valid
+  deleted_at  timestamptz,                             -- soft delete keeps past puzzles valid
+  constraint word_has_five_letters check (cardinality(string_to_array(letters, '|')) = 5)
 );
 
 create table daily_puzzle (
@@ -118,6 +118,8 @@ create table attempt (
   primary key (puzzle_date, discord_user_id, attempt_no)
 );
 ```
+
+The letter sequence is the identity of a word. The spelling is not, because one spelling can map to two letter sequences: `asszony` is `a sz sz o ny`, and `as|szony` is `a s sz o ny`. The API shows the spelling computed from the letters.
 
 The primary key on `attempt` enforces the six-attempt limit even under concurrent double submits. A second insert with the same `attempt_no` fails, and the service returns 409.
 
@@ -199,7 +201,7 @@ Every live check runs against the real running service in its own worktree, with
 
 ### PR2: Word storage and admin API
 - [ ] Depends on: PR1.
-- [ ] Files: `V1__word.sql`, `backend/.../words/**`, `backend/.../security/AdminKeyFilter.java`, `SecurityConfig.java`, tests.
+- [ ] Files: `V1__word.sql`, `backend/.../words/**`, `backend/.../security/{AdminKeyFilter,SecurityConfig}.java`, `backend/.../web/{ApiError,ApiErrorHandler}.java`, `Word.key()`, tests.
 - [ ] Change: the `word` table and the admin word endpoints, behind the admin key.
 - [ ] Result: an admin can add, list, delete, and bulk-import words.
 - [ ] Unit: running PUT twice leaves one row. DELETE of an absent word returns 204. `pác|só` stores `{p,á,c,s,ó}`. A 4-letter word returns 422. A missing or wrong key returns 401.

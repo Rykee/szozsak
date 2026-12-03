@@ -1,6 +1,7 @@
 package hu.szozsak.domain;
 
 import java.util.List;
+import java.util.stream.Collectors;
 
 /** A five-letter word, counted in Hungarian letters. */
 public record Word(List<Letter> letters) {
@@ -22,6 +23,11 @@ public record Word(List<Letter> letters) {
 
 	public Letter at(int position) {
 		return letters.get(position);
+	}
+
+	/** The letters joined by '|', for example "a|sz|sz|o|ny". {@link #parse} reads it back. */
+	public String key() {
+		return letters.stream().map(Letter::text).collect(Collectors.joining(String.valueOf(Tokenizer.SPLIT)));
 	}
 
 	/** The word as written, for example "asszony". */
