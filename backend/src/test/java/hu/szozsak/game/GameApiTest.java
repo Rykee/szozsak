@@ -122,14 +122,18 @@ class GameApiTest {
 	}
 
 	@Test
-	void tilesMustBeTheWordsHungarianLetters() {
+	void tilesThatSpellAShorterWordAreTooShort() {
 		assertThat(attempt(1, today, "a", "n", "y", "á", "d")).hasStatus(422).bodyJson().isLenientlyEqualTo("""
-				{"code": "INVALID_WORD", "message": "Az „anyád” betűi: A, NY, Á, D."}
+				{"code": "INVALID_WORD", "message": "Túl rövid."}
 				""");
-		assertThat(attempt(1, today, "a", "s", "sz", "o", "ny")).hasStatus(422).bodyJson().isLenientlyEqualTo("""
-				{"code": "INVALID_WORD", "message": "Az „asszony” betűi: A, SZ, SZ, O, NY."}
-				""");
+		assertThat(attempt(1, today, "e", "n", "y", "é", "m")).hasStatus(422).bodyJson().extractingPath("$.message").isEqualTo("Túl rövid.");
 		assertThat(get(1)).bodyJson().extractingPath("$.attemptsLeft").isEqualTo(6);
+	}
+
+	@Test
+	void aMisSplitFiveLetterWordIsReadWithItsOwnLetters() {
+		assertThat(attempt(1, today, "a", "s", "sz", "o", "ny")).hasStatusOk().bodyJson()
+				.extractingPath("$.attempts[0].letters").asArray().containsExactly("a", "sz", "sz", "o", "ny");
 	}
 
 	@Test
