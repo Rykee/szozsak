@@ -235,14 +235,13 @@ Every live check runs against the real running service in its own worktree, with
 - [ ] Live: with a real token from PR4 and the answer set through the admin API to `torna`, curl `aorta` and get `GREY GREEN GREEN YELLOW GREEN`. Curl `torna` and get WON with the answer. One more attempt returns 409.
 - [ ] Perf: the attempt endpoint has a p95 latency under 50 ms at 50 requests per second against local Postgres. Measure first.
 
-### PR6: Seed word lists
-- [ ] Depends on: PR2. The source depends on your dictionary decision.
-- [ ] Files: `tools/build-wordlist/**` (a script that reads a source list, tokenizes it, keeps the 5-letter words, and writes a TSV for review), `data/answers.txt`, `data/guesses.txt`, `data/splits.txt` (the `|` overrides), `data/SOURCES.md` (license notes).
-- [ ] Change: the import tool and the first lists. A person reviews the answer list. The script output is the evidence.
-- [ ] Result: `POST /api/admin/words/import` loads the full dictionary.
-- [ ] Unit: the script's tokenizer passes `shared/test-vectors.json`.
-- [ ] Live: import both files into a fresh database. The rejected-lines report is empty or explained. Five random answers spot-check correctly.
-- [ ] Perf: covered by the PR2 import bound.
+### PR6: Word lists, Hunspell guesses, and the weighted pick
+- [x] Depends on: PR2. Lands after PR9 in the stack.
+- [x] Files: `backend/src/main/resources/hunspell/**` (Magyar Ispell 1.9), `HungarianSpelling.java`, `V4__word_frequency.sql`, frequency in the word API and import, the weighted pick in `PuzzleService`, `tools/wordlist/**`, `data/answers.tsv`, `data/SOURCES.md`.
+- [x] Change: guesses are valid if Lucene's Hunspell accepts them, so inflected forms count and lowercase names do not. Answers are five-letter dictionary forms of nouns, adjectives, numerals, and verbs from Hunspell, with no capitalized entries, so names and places are out. Vulgar words are allowed. Each answer carries its wordfreq frequency, and the daily pick draws unused answers with probability proportional to it.
+- [x] Unit: the Python tokenizer passes all 24 shared vectors. The weighted-pick tests pass over 400 draws.
+- [x] Live: on 2026-12-03 the server imported 1,655 answers with no rejected lines, so the Java and Python tokenizers agree on every word. The first pick was `angol`.
+- [ ] Open: compounds that greedy tokenizing splits wrong, such as `pácsó`, are counted with the wrong letters. None were found by inspection, and no automatic check exists.
 
 ### PR7: Activity shell
 - [ ] Depends on: PR9.
@@ -279,6 +278,5 @@ Every live check runs against the real running service in its own worktree, with
 ## What stays unproven
 
 - Whether Activities launch from text channels and on mobile in your server is inferred from Discord's documentation. PR7's live check proves it.
-- The guess dictionary source and its license are open until you choose one.
 - How well physical-keyboard digraph merging works for compound words is a guess until the PR8 prototype.
 - The Oracle server's CPU architecture and free memory are unchecked. The images build on the server, so ARM and x86 both work, but a 1 GB instance would be tight.
