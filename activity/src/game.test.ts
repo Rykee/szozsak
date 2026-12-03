@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { InvalidResponse, parseGameView } from "./game";
+import { parseBoard, parseGameView } from "./game";
+import { InvalidResponse } from "./parse";
 import { isInsideDiscord } from "./discord";
 
 const inProgress = {
@@ -30,6 +31,22 @@ describe("parseGameView", () => {
     ["a non-object", "nope"],
   ])("rejects %s", (_name, body) => {
     expect(() => parseGameView(body)).toThrow(InvalidResponse);
+  });
+});
+
+describe("parseBoard", () => {
+  const { puzzleNumber: _number, ...board } = inProgress;
+
+  it("reads the fields a daily game and a match share", () => {
+    expect(parseBoard(board)).toEqual(board);
+  });
+
+  it("needs a puzzle number only for the daily game", () => {
+    expect(() => parseGameView(board)).toThrow(InvalidResponse);
+  });
+
+  it("rejects an answer without letters", () => {
+    expect(() => parseBoard({ ...board, answer: { word: "torna" } })).toThrow(InvalidResponse);
   });
 });
 

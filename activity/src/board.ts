@@ -1,4 +1,4 @@
-import type { GameView, Mark } from "./game";
+import type { Board, Mark } from "./game";
 import { letterCount, type Row } from "./input";
 
 const MARK_CLASS: Record<Mark, string> = { GREEN: "tile--green", YELLOW: "tile--yellow", GREY: "tile--grey" };
@@ -81,7 +81,7 @@ function playedTile(cell: Cell, reveal: boolean): HTMLElement {
 }
 
 /** The grid: played rows with their marks, then the row being typed, then empty rows. */
-export function renderBoard(game: GameView, options: BoardOptions): HTMLElement {
+export function renderBoard(game: Board, options: BoardOptions): HTMLElement {
   const board = document.createElement("div");
   board.className = "board";
   board.style.setProperty("--columns", String(game.wordLength));
