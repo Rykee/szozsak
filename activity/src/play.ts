@@ -1,35 +1,40 @@
 import { ApiError } from "./api";
 import { renderBoard } from "./board";
-import { launchFireworks } from "./fireworks";
-import type { GameView, Stats } from "./game";
+import type { Board } from "./game";
 import { backspace, collapseLast, letterCount, letterFromKey, lettersOf, type Row, typeLetter } from "./input";
 import { type KeyAction, keyMarks, renderKeyboard } from "./keyboard";
-import { openResults } from "./results";
 import { sound } from "./sound";
 
+/**
+ * What the board needs from its host screen. An ApiError with code GAME_OVER or ATTEMPT_CONFLICT from
+ * submit makes the board reload and show the error's message.
+ */
 export type PlayServices = {
-  submit: (puzzleNumber: number, letters: readonly string[]) => Promise<GameView>;
-  reload: () => Promise<GameView>;
-  stats: () => Promise<Stats>;
+  submit: (letters: readonly string[]) => Promise<Board>;
+  reload: () => Promise<Board>;
+  /** Called once the row that ended the game has finished flipping. */
+  onFinish: (board: Board) => void;
 };
 
-export type PlayControls = {
-  /** Opens the results window with fresh stats. */
-  showResults: () => void;
+export type PlayHandle = {
+  /** Shows a short message in the slot above the board. */
+  say: (message: string) => void;
+  /** Replaces the status line under the board, or restores it with an empty string. */
+  setNote: (text: string) => void;
 };
 
 const REVEAL_STEP_MS = 300;
 const REVEAL_TILE_MS = 500;
 const TOAST_MS = 1800;
 
-function statusText(game: GameView): string {
+function statusText(game: Board): string {
   switch (game.status) {
     case "IN_PROGRESS":
       return "";
     case "WON":
       return `Kitaláltad, ${game.attempts.length}/${game.maxAttempts} tippből!`;
     case "LOST":
-      return `A megfejtés: ${game.answer?.word.toUpperCase() ?? ""}`;
+      return game.answer === null ? "Nem találtad ki." : `A megfejtés: ${game.answer.word.toUpperCase()}`;
     default: {
       const _exhaustive: never = game.status;
       return _exhaustive;
@@ -37,9 +42,10 @@ function statusText(game: GameView): string {
   }
 }
 
-/** Runs the interactive game in root until the page closes. */
-export function startPlay(root: HTMLElement, initial: GameView, services: PlayServices): PlayControls {
+/** Runs the interactive board in root until signal aborts, which also removes its keyboard listener. */
+export function startPlay(root: HTMLElement, initial: Board, services: PlayServices, signal: AbortSignal): PlayHandle {
   let game = initial;
+  let note = "";
   let row: Row = [];
   let busy = false;
   let shake = false;
@@ -57,9 +63,19 @@ export function startPlay(root: HTMLElement, initial: GameView, services: PlaySe
   const keyboardHost = document.createElement("div");
   root.replaceChildren(toast, boardHost, status, keyboardHost);
 
+  function later(ms: number, action: () => void): void {
+    window.setTimeout(() => {
+      if (!signal.aborted) action();
+    }, ms);
+  }
+
+  function drawStatus(): void {
+    status.textContent = revealRow !== null ? "" : note === "" ? statusText(game) : note;
+  }
+
   function draw(): void {
     boardHost.replaceChildren(renderBoard(game, { current: row, revealRow, shake }));
-    status.textContent = revealRow === null ? statusText(game) : "";
+    drawStatus();
     keyboardHost.replaceChildren(renderKeyboard(keyMarks(game.attempts.slice(0, coloredAttempts)), act));
   }
 
@@ -75,13 +91,13 @@ export function startPlay(root: HTMLElement, initial: GameView, services: PlaySe
     sound.refuse();
     shake = true;
     draw();
-    window.setTimeout(() => {
+    later(400, () => {
       shake = false;
       draw();
-    }, 400);
+    });
   }
 
-  function show(next: GameView, revealed: number | null): void {
+  function show(next: Board, revealed: number | null): void {
     game = next;
     row = [];
     revealRow = revealed;
@@ -93,24 +109,12 @@ export function startPlay(root: HTMLElement, initial: GameView, services: PlaySe
     draw();
     const played = game.attempts[revealed];
     if (played !== undefined) sound.reveal(played.marks, REVEAL_STEP_MS / 1000, REVEAL_TILE_MS / 2000);
-    window.setTimeout(() => {
+    later(REVEAL_STEP_MS * (game.wordLength - 1) + REVEAL_TILE_MS, () => {
       revealRow = null;
       coloredAttempts = game.attempts.length;
       draw();
-      if (game.status === "WON") {
-        launchFireworks();
-        sound.win();
-      }
-      if (game.status === "LOST") sound.lose();
-      if (game.status !== "IN_PROGRESS") window.setTimeout(showResults, game.status === "WON" ? 1400 : 600);
-    }, REVEAL_STEP_MS * (game.wordLength - 1) + REVEAL_TILE_MS);
-  }
-
-  function showResults(): void {
-    services.stats().then(
-      (stats) => openResults(game, stats),
-      () => say("Nem sikerült betölteni a statisztikát."),
-    );
+      if (game.status !== "IN_PROGRESS") services.onFinish(game);
+    });
   }
 
   async function reload(message: string): Promise<void> {
@@ -125,15 +129,13 @@ export function startPlay(root: HTMLElement, initial: GameView, services: PlaySe
     }
     busy = true;
     try {
-      const next = await services.submit(game.puzzleNumber, lettersOf(row));
+      const next = await services.submit(lettersOf(row));
       show(next, next.attempts.length - 1);
     } catch (error) {
       if (!(error instanceof ApiError)) {
         refuse("Nem sikerült elküldeni. Próbáld újra.");
       } else if (error.code === "NOT_IN_WORD_LIST" || error.code === "INVALID_WORD") {
         refuse(error.message);
-      } else if (error.code === "PUZZLE_EXPIRED") {
-        await reload("Új nap, új feladvány!");
       } else if (error.code === "GAME_OVER" || error.code === "ATTEMPT_CONFLICT") {
         await reload(error.message);
       } else if (error.status === 401) {
@@ -178,20 +180,29 @@ export function startPlay(root: HTMLElement, initial: GameView, services: PlaySe
     draw();
   }
 
-  window.addEventListener("keydown", (event) => {
-    if (event.ctrlKey || event.metaKey || event.repeat) return;
-    if (event.key === "Enter") act({ kind: "enter" });
-    else if (event.key === "Backspace") act({ kind: "backspace" });
-    else if (event.key === "ArrowUp") act({ kind: "collapse" });
-    else {
-      const letter = letterFromKey(event.key);
-      if (letter === null) return;
-      act({ kind: "letter", letter });
-    }
-    event.preventDefault();
-  });
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.ctrlKey || event.metaKey || event.repeat) return;
+      if (event.key === "Enter") act({ kind: "enter" });
+      else if (event.key === "Backspace") act({ kind: "backspace" });
+      else if (event.key === "ArrowUp") act({ kind: "collapse" });
+      else {
+        const letter = letterFromKey(event.key);
+        if (letter === null) return;
+        act({ kind: "letter", letter });
+      }
+      event.preventDefault();
+    },
+    { signal },
+  );
 
   draw();
-  if (game.status !== "IN_PROGRESS") showResults();
-  return { showResults };
+  return {
+    say,
+    setNote: (text) => {
+      note = text;
+      drawStatus();
+    },
+  };
 }

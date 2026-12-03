@@ -3,7 +3,7 @@ import { ApiError, fetchStats, fetchToday, submitAttempt } from "./api";
 import { isInsideDiscord, login } from "./discord";
 import type { GameView } from "./game";
 import { renderHeader, soundButton, statsButton } from "./header";
-import { startPlay } from "./play";
+import { startDaily } from "./daily";
 
 type Screen =
   | { kind: "loading" }
@@ -12,9 +12,13 @@ type Screen =
   | { kind: "ready"; game: GameView; accessToken: string };
 
 const app = document.querySelector<HTMLElement>("#app");
+let leaving = new AbortController();
 
 function render(screen: Screen): void {
   if (app === null) return;
+  // Everything the previous screen started (key listeners, timers) stops here.
+  leaving.abort();
+  leaving = new AbortController();
   const header = renderHeader(screen.kind === "ready" ? screen.game.puzzleNumber : null);
   const body = document.createElement("section");
   body.className = "screen";
@@ -32,11 +36,11 @@ function render(screen: Screen): void {
       break;
     case "ready": {
       const { accessToken } = screen;
-      const controls = startPlay(body, screen.game, {
+      const controls = startDaily(body, screen.game, {
         submit: (puzzleNumber, letters) => submitAttempt(accessToken, puzzleNumber, letters),
         reload: () => fetchToday(accessToken),
         stats: () => fetchStats(accessToken),
-      });
+      }, leaving.signal);
       header.actions.append(soundButton(), statsButton(controls.showResults));
       break;
     }
