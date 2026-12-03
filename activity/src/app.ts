@@ -43,7 +43,7 @@ export function createApp(app: HTMLElement, backend: Backend): (screen: Screen) 
       case "home":
         renderHome(body, {
           daily: async () => render({ kind: "daily", game: await backend.today() }),
-          createMatch: async () => render({ kind: "match", view: await backend.createMatch() }),
+          createMatch: async () => render({ kind: "match", view: await backend.createMatch(null) }),
           joinMatch: async (code) => render({ kind: "match", view: await backend.joinMatch(code) }),
         });
         header.actions.append(soundButton());

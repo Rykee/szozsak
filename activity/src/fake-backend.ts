@@ -1,225 +1,127 @@
 /**
- * An in-memory stand-in for the server, for the dev preview only. The daily game and one match run
- * against it. In a match, simulated opponents join and guess over time. Their progress is a pure function
- * of the clock, so a poll at any moment gets the answer a server would give.
+ * An in-memory stand-in for the server, for the dev preview and the tests. The daily game, its history, and
+ * any number of matches run against it. See fake-match.ts for what simulated players do in a match.
  */
 import { ApiError, type Backend } from "./api";
-import type { Attempt, Board, GameStatus, GameView, Mark } from "./game";
-import type { MatchView, Player } from "./match";
+import { boardOf, checkGuess, score, WORDS, type FakeOptions } from "./fake-game";
+import { pageAfter, pastDailies, pastMatches } from "./fake-history";
+import { createFakeMatch, type FakeMatch, type MatchSpec, OPPONENTS, YOU } from "./fake-match";
+import type { GameView } from "./game";
+import type { DailyHistoryItem, MatchHistoryItem } from "./history";
+import type { MatchView } from "./match";
 
-const WORD_LENGTH = 5;
-const MAX_ATTEMPTS = 6;
-const MAX_PLAYERS = 10;
-const LETTER_POOL = ["a", "e", "i", "o", "r", "s", "t", "n", "k", "l", "m", "d", "gy", "ny", "sz", "cs", "á", "é"];
-const HOST_STARTS_AFTER_MS = 6000;
-const YOU = "Márk";
+export type { FakeOptions } from "./fake-game";
 
-export type FakeOptions = {
-  /** The daily answer, as letters. */
-  dailyAnswer: readonly string[];
-  /** The match answer, as letters. */
-  matchAnswer: readonly string[];
-  /** The match time limit. */
-  limitSeconds: number;
-};
+const TODAY = 48;
+const HOST_STARTS_AFTER_JOIN_MS = 6000;
+const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const MAX_LISTED = 10;
 
-function score(guess: readonly string[], answer: readonly string[]): Mark[] {
-  const marks: Mark[] = guess.map((letter, i) => (letter === answer[i] ? "GREEN" : "GREY"));
-  const left = answer.filter((letter, i) => guess[i] !== letter);
-  guess.forEach((letter, i) => {
-    const at = left.indexOf(letter);
-    if (marks[i] !== "GREEN" && at >= 0) {
-      marks[i] = "YELLOW";
-      left.splice(at, 1);
-    }
-  });
-  return marks;
-}
-
-/** The daily game shows the answer once you are done. A match keeps it back until the match is over. */
-type Reveal = "when-over" | "never" | "always";
-
-function boardOf(attempts: Attempt[], answer: readonly string[], reveal: Reveal): Board {
-  const won = attempts.some((attempt) => attempt.marks.every((mark) => mark === "GREEN"));
-  const status: GameStatus = won ? "WON" : attempts.length >= MAX_ATTEMPTS ? "LOST" : "IN_PROGRESS";
-  return {
-    wordLength: WORD_LENGTH,
-    maxAttempts: MAX_ATTEMPTS,
-    status,
-    attemptsLeft: status === "IN_PROGRESS" ? MAX_ATTEMPTS - attempts.length : 0,
-    attempts,
-    answer: reveal === "always" || (reveal === "when-over" && status !== "IN_PROGRESS") ? { word: answer.join(""), letters: [...answer] } : null,
-  };
-}
-
-function checkGuess(letters: readonly string[]): void {
-  if (letters.length !== WORD_LENGTH) throw new ApiError(422, "INVALID_WORD", "Nem megfelelő hosszúságú szó.");
-  if (letters.join("") === "xxxxx") throw new ApiError(422, "NOT_IN_WORD_LIST", "Nincs ilyen szó a szólistában.");
-}
-
-function seeded(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-type Bot = {
-  name: string;
-  joinsAfterMs: number;
-  /** The guess that solves the word, or null for a bot that never does. */
-  solvesAt: number | null;
-  paceMs: number;
-};
-
-const OPPONENTS: readonly Bot[] = [
-  { name: "Zsófi", joinsAfterMs: 1500, solvesAt: 4, paceMs: 7000 },
-  { name: "Bence", joinsAfterMs: 3500, solvesAt: 5, paceMs: 5000 },
-  { name: "Kata", joinsAfterMs: 5000, solvesAt: null, paceMs: 9000 },
-  { name: "Dani a nagyon hosszú nevű", joinsAfterMs: 7500, solvesAt: 3, paceMs: 8000 },
-];
-const OTHER_HOST: Bot = { name: "Márton", joinsAfterMs: 0, solvesAt: 5, paceMs: 6000 };
-
-/** A bot's nth guess: more letters right as it goes, the answer itself on the guess that solves it. */
-function botGuess(bot: Bot, seed: number, nth: number, answer: readonly string[]): Attempt {
-  const random = seeded(seed * 100 + nth);
-  const letters = answer.map((letter) => {
-    if (nth === bot.solvesAt || random() < Math.min(0.2 + nth * 0.2, 0.8)) return letter;
-    return LETTER_POOL[Math.floor(random() * LETTER_POOL.length)] ?? "a";
-  });
-  // Only the solving guess may be the answer.
-  if (nth !== bot.solvesAt && letters.every((letter, i) => letter === answer[i])) letters[letters.length - 1] = "q";
-  return { letters, marks: score(letters, answer) };
-}
-
-type BotProgress = { attempts: Attempt[]; status: GameStatus; doneAtMs: number | null };
-
-function botProgress(bot: Bot, seed: number, elapsedMs: number, answer: readonly string[]): BotProgress {
-  const total = bot.solvesAt ?? MAX_ATTEMPTS;
-  const made = Math.min(total, Math.floor(elapsedMs / bot.paceMs));
-  const attempts = Array.from({ length: made }, (_, index) => botGuess(bot, seed, index + 1, answer));
-  if (made < total) return { attempts, status: "IN_PROGRESS", doneAtMs: null };
-  return { attempts, status: bot.solvesAt === null ? "LOST" : "WON", doneAtMs: total * bot.paceMs };
-}
-
-/** Solved players first by guesses then time, the rest in join order. Ties share a place. */
-function ranked(players: Player[]): Player[] {
-  const solved = players.filter((player) => player.solvedInMs !== null);
-  const faster = (a: Player, b: Player): boolean => a.attempts < b.attempts || (a.attempts === b.attempts && (a.solvedInMs ?? 0) < (b.solvedInMs ?? 0));
-  const order = [...solved].sort((a, b) => (faster(a, b) ? -1 : faster(b, a) ? 1 : 0));
-  const placed = order.map((player) => ({ ...player, place: 1 + order.filter((other) => faster(other, player)).length }));
-  return [...placed, ...players.filter((player) => player.solvedInMs === null)];
-}
-
-type FakeMatch = {
-  code: string;
-  view: (now: number) => MatchView;
-  start: (now: number) => MatchView;
-  submit: (letters: readonly string[], now: number) => MatchView;
-};
-
-/**
- * One match. When someone else hosts, they start it HOST_STARTS_AFTER_MS after it was created.
- * Otherwise you start it.
- */
-function createFakeMatch(options: FakeOptions, otherHosts: boolean, createdAt: number): FakeMatch {
-  const code = otherHosts ? "ABCDE" : "K7M2Q";
-  const limitMs = options.limitSeconds * 1000;
-  const answer = options.matchAnswer;
-  const bots = otherHosts ? [OTHER_HOST, ...OPPONENTS] : OPPONENTS;
-  const mine: Attempt[] = [];
-  let startedAt: number | null = null;
-  let lastGuessAt = 0;
-
-  function startedBy(now: number): number | null {
-    if (startedAt === null && otherHosts && now >= createdAt + HOST_STARTS_AFTER_MS) startedAt = createdAt + HOST_STARTS_AFTER_MS;
-    return startedAt;
-  }
-
-  /** Players in join order: the other host first when there is one, then you, then the rest. */
-  function inJoinOrder(you: Player, others: Player[]): Player[] {
-    return otherHosts ? [...others.slice(0, 1), you, ...others.slice(1)] : [you, ...others];
-  }
-
-  function view(now: number): MatchView {
-    const started = startedBy(now);
-    const hostFlags = (index: number): boolean => otherHosts && index === 0;
-    const base = { code, youAreHost: !otherHosts, maxPlayers: MAX_PLAYERS, timeLimitSeconds: options.limitSeconds, role: "PLAYER" as const, spectators: [], reactions: [], rematch: null };
-    const joined = bots.flatMap((bot, index) => (started !== null || now >= createdAt + bot.joinsAfterMs ? [{ bot, index }] : []));
-
-    if (started === null) {
-      const you: Player = { name: YOU, you: true, host: !otherHosts, status: "IN_PROGRESS", marks: [], letters: [], attempts: 0, solvedInMs: null, place: null };
-      const others = joined.map(({ bot, index }): Player => ({ name: bot.name, you: false, host: hostFlags(index), status: "IN_PROGRESS", marks: [], letters: null, attempts: 0, solvedInMs: null, place: null }));
-      return { ...base, status: "LOBBY", you: null, answer: null, players: inJoinOrder(you, others) };
-    }
-
-    const elapsed = Math.min(now - started, limitMs);
-    const progress = joined.map(({ bot, index }) => ({ bot, index, ...botProgress(bot, index + 1, elapsed, answer) }));
-    const myBoard = boardOf(mine, answer, "never");
-    const finished = now - started >= limitMs || (myBoard.status !== "IN_PROGRESS" && progress.every((entry) => entry.status !== "IN_PROGRESS"));
-    const you: Player = {
-      name: YOU,
-      you: true,
-      host: !otherHosts,
-      status: myBoard.status,
-      marks: mine.map((attempt) => attempt.marks),
-      letters: mine.map((attempt) => attempt.letters),
-      attempts: mine.length,
-      solvedInMs: myBoard.status === "WON" ? lastGuessAt - started : null,
-      place: null,
-    };
-    const others = progress.map(
-      ({ bot, index, attempts, status, doneAtMs }): Player => ({
-        name: bot.name,
-        you: false,
-        host: hostFlags(index),
-        status,
-        marks: attempts.map((attempt) => attempt.marks),
-        letters: finished ? attempts.map((attempt) => attempt.letters) : null,
-        attempts: attempts.length,
-        solvedInMs: status === "WON" ? doneAtMs : null,
-        place: null,
-      }),
-    );
-    const players = inJoinOrder(you, others);
-    if (!finished) return { ...base, status: "PLAYING", you: myBoard, answer: myBoard.answer, remainingMs: limitMs - (now - started), players };
-    const revealed = boardOf(mine, answer, "always");
-    const revealedAnswer = { word: answer.join(""), letters: [...answer] };
-    return { ...base, status: "FINISHED", you: { ...revealed, answer: revealedAnswer }, answer: revealedAnswer, players: ranked(players) };
-  }
-
-  return {
-    code,
-    view,
-    start: (now) => {
-      if (otherHosts) throw new ApiError(403, "NOT_HOST", "Csak a házigazda indíthatja a játékot.");
-      startedAt ??= now;
-      return view(now);
-    },
-    submit: (letters, now) => {
-      const before = view(now);
-      if (before.status === "LOBBY") throw new ApiError(409, "MATCH_NOT_STARTED", "A játék még nem kezdődött el.");
-      if (before.status === "FINISHED") throw new ApiError(409, "MATCH_OVER", "Vége a játéknak.");
-      if (before.you === null || before.you.status !== "IN_PROGRESS") throw new ApiError(409, "GAME_OVER", "Ennek a játéknak vége.");
-      checkGuess(letters);
-      mine.push({ letters: [...letters], marks: score(letters, answer) });
-      lastGuessAt = now;
-      return view(now);
-    },
-  };
+function isoDay(at: number): string {
+  const day = new Date(at);
+  return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
 }
 
 export function createFakeBackend(options: FakeOptions): Backend {
-  let game: GameView = { puzzleNumber: 3, ...boardOf([], options.dailyAnswer, "when-over") };
-  let match: FakeMatch | null = null;
+  const startedAt = Date.now();
+  let game: GameView = { puzzleNumber: TODAY, ...boardOf([], options.dailyAnswer, "when-over") };
+  const dailies = pastDailies(TODAY, startedAt);
+  const past = pastMatches(27, startedAt);
+  const matches = new Map<string, FakeMatch>();
+  let created = 0;
+
+  function register(spec: MatchSpec, at: number): FakeMatch {
+    const match = createFakeMatch(options, spec, at);
+    matches.set(spec.code, match);
+    return match;
+  }
+
+  /** A fresh code, in the alphabet the server uses. The first match you host is always K7M2Q. */
+  function freshCode(): string {
+    created++;
+    if (created === 1) return "K7M2Q";
+    return "R" + Array.from({ length: 4 }, (_, at) => CODE_ALPHABET[(created * 5 + at * 13 + created * at) % CODE_ALPHABET.length]).join("");
+  }
+
+  function otherWord(): readonly string[] {
+    return WORDS[(created * 3) % WORDS.length] ?? options.matchAnswer;
+  }
+
+  const instanceId = options.instanceId;
+  // A lobby somebody else hosts: it starts a few seconds after you join. A running match: you can watch it.
+  register(
+    {
+      code: "ALIZ2",
+      instanceId,
+      host: { name: "Alíz", joinsAfterMs: 0, solvesAt: 4, paceMs: 7000 },
+      bots: [
+        { name: "Peti", joinsAfterMs: 0, solvesAt: 5, paceMs: 6000 },
+        { name: "Anna", joinsAfterMs: 0, solvesAt: null, paceMs: 9000 },
+      ],
+      answer: options.matchAnswer,
+      autoStart: { kind: "after-join", ms: 8000 },
+    },
+    startedAt,
+  );
+  register(
+    {
+      code: "GABOR",
+      instanceId,
+      host: { name: "Gábor", joinsAfterMs: 0, solvesAt: 5, paceMs: 14_000 },
+      bots: [
+        { name: "Zsófi", joinsAfterMs: 0, solvesAt: 4, paceMs: 12_000 },
+        { name: "Bence", joinsAfterMs: 0, solvesAt: null, paceMs: 11_000 },
+        { name: "Kata", joinsAfterMs: 0, solvesAt: 3, paceMs: 16_000 },
+      ],
+      answer: options.matchAnswer,
+      autoStart: { kind: "at-creation" },
+    },
+    startedAt - 20_000,
+  );
 
   function find(code: string): FakeMatch {
-    if (match === null || match.code !== code.toUpperCase()) throw new ApiError(404, "MATCH_NOT_FOUND", "Nincs ilyen játék.");
+    const match = matches.get(code.toUpperCase());
+    if (match === undefined) throw new ApiError(404, "MATCH_NOT_FOUND", "Nincs ilyen játék.");
     return match;
+  }
+
+  /** The view you would get now, with a follow-up a simulated player starts some time after the match ended. */
+  function present(match: FakeMatch, now: number): MatchView {
+    const view = match.view(now);
+    if (!match.botRematchDue(now)) return view;
+    const code = freshCode();
+    register(
+      {
+        code,
+        instanceId: match.spec.instanceId,
+        host: OPPONENTS[0] ?? null,
+        bots: OPPONENTS.slice(1),
+        answer: otherWord(),
+        autoStart: { kind: "after-join", ms: HOST_STARTS_AFTER_JOIN_MS },
+      },
+      now,
+    );
+    match.followUp = { code, hostName: OPPONENTS[0]?.name ?? "Zsófi" };
+    return match.view(now);
+  }
+
+  function pastView(code: string): MatchView {
+    const found = past.find((entry) => entry.item.code === code.toUpperCase());
+    if (found === undefined) throw new ApiError(404, "MATCH_NOT_FOUND", "Nincs ilyen játék.");
+    return found.view;
+  }
+
+  function playedItems(now: number): MatchHistoryItem[] {
+    const live = [...matches.values()].flatMap((match) => match.historyItem(now) ?? []);
+    live.sort((a, b) => b.playedAt.localeCompare(a.playedAt));
+    return [...live, ...past.map((entry) => entry.item)];
+  }
+
+  function dailyItems(now: number): DailyHistoryItem[] {
+    // Today's puzzle shows up only once it is over, so history never gives its answer away.
+    const today: DailyHistoryItem[] =
+      game.status !== "IN_PROGRESS" && game.answer !== null ? [{ puzzleNumber: game.puzzleNumber, date: isoDay(now), status: game.status, attempts: game.attempts, answer: game.answer }] : [];
+    return [...today, ...dailies];
   }
 
   return {
@@ -231,17 +133,71 @@ export function createFakeBackend(options: FakeOptions): Backend {
       return game;
     },
     stats: async () => ({ played: 12, wins: 10, winRate: 83, currentStreak: 4, longestStreak: 6 }),
-    createMatch: async () => {
-      match = createFakeMatch(options, false, Date.now());
-      return match.view(Date.now());
+    createMatch: async (instance) => {
+      const now = Date.now();
+      const code = freshCode();
+      const match = register(
+        { code, instanceId: instance, host: null, bots: OPPONENTS, answer: code === "K7M2Q" ? options.matchAnswer : otherWord(), autoStart: { kind: "never" } },
+        now,
+      );
+      return match.view(now);
     },
     joinMatch: async (code) => {
-      // ABCDE is a match somebody else hosts. It starts by itself a few seconds after it is first joined.
-      if (match?.code !== "ABCDE" && code.toUpperCase() === "ABCDE") match = createFakeMatch(options, true, Date.now());
-      return find(code).view(Date.now());
+      const now = Date.now();
+      const key = code.toUpperCase();
+      // ABCDE is a match somebody else hosts. It exists from the first time it is joined, and starts a few seconds later.
+      if (key === "ABCDE" && !matches.has(key)) {
+        register(
+          {
+            code: key,
+            instanceId: null,
+            host: { name: "Márton", joinsAfterMs: 0, solvesAt: 5, paceMs: 6000 },
+            bots: OPPONENTS,
+            answer: options.matchAnswer,
+            autoStart: { kind: "after-join", ms: HOST_STARTS_AFTER_JOIN_MS },
+          },
+          now,
+        );
+      }
+      const match = find(key);
+      match.join(now);
+      return present(match, now);
     },
     startMatch: async (code) => find(code).start(Date.now()),
-    matchView: async (code) => find(code).view(Date.now()),
+    matchView: async (code) => {
+      const key = code.toUpperCase();
+      return matches.has(key) ? present(find(key), Date.now()) : pastView(key);
+    },
     submitMatchAttempt: async (code, letters) => find(code).submit(letters, Date.now()),
+    instanceMatches: async (instance) => {
+      const now = Date.now();
+      return [...matches.values()]
+        .filter((match) => match.spec.instanceId === instance)
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .flatMap((match) => match.listing(now) ?? [])
+        .slice(0, MAX_LISTED);
+    },
+    react: async (code, emoji) => {
+      const now = Date.now();
+      const match = find(code);
+      match.react(emoji, now);
+      return present(match, now);
+    },
+    rematch: async (code) => {
+      const now = Date.now();
+      const match = find(code);
+      if (match.view(now).status !== "FINISHED") throw new ApiError(409, "MATCH_NOT_FINISHED", "A játék még tart.");
+      const existing = match.followUp === null ? undefined : matches.get(match.followUp.code);
+      if (existing !== undefined) {
+        existing.join(now);
+        return present(existing, now);
+      }
+      const code2 = freshCode();
+      const followUp = register({ code: code2, instanceId: match.spec.instanceId, host: null, bots: OPPONENTS, answer: otherWord(), autoStart: { kind: "never" } }, now);
+      match.followUp = { code: code2, hostName: YOU };
+      return followUp.view(now);
+    },
+    matchHistory: async (before) => pageAfter(playedItems(Date.now()), before, (item) => item.code),
+    dailyHistory: async (before) => pageAfter(dailyItems(Date.now()), before, (item) => item.puzzleNumber),
   };
 }

@@ -21,6 +21,7 @@ const backend = createFakeBackend({
   dailyAnswer: letters("answer", "t|o|r|n|a"),
   matchAnswer: letters("matchAnswer", "sz|e|r|d|a"),
   limitSeconds: Number(params.get("limit") ?? 600),
+  instanceId: params.get("instance") === "none" ? null : "preview-instance",
 });
 
 const app = document.querySelector<HTMLElement>("#app");
@@ -30,7 +31,7 @@ if (app !== null) {
   if (mode === "daily") {
     void backend.today().then((game) => render({ kind: "daily", game }));
   } else if (mode === "match") {
-    const view = params.get("role") === "guest" ? backend.joinMatch("ABCDE") : backend.createMatch();
+    const view = params.get("role") === "guest" ? backend.joinMatch("ABCDE") : backend.createMatch(null);
     void view.then((match) => render({ kind: "match", view: match }));
   } else {
     render({ kind: "home" });
