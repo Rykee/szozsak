@@ -14,7 +14,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.util.HtmlUtils;
 
 /**
- * Serves the terms of service and the privacy policy that Discord app verification requires. The
+ * Serves the terms of service, the privacy policy and how to delete an account, which Discord, Google, Facebook
+ * and Google Play ask for. The
  * contact paragraph shows szozsak.legal.contact, and is left out while that is blank.
  */
 @RestController
@@ -25,7 +26,8 @@ class LegalController {
 	private final Map<String, String> pages;
 
 	LegalController(@Value("${szozsak.legal.contact:}") String contact) {
-		this.pages = Map.of("terms", render("legal/terms.html", contact), "privacy", render("legal/privacy.html", contact));
+		this.pages = Map.of("terms", render("legal/terms.html", contact), "privacy", render("legal/privacy.html", contact),
+				"delete", render("legal/delete.html", contact));
 	}
 
 	@GetMapping("/api/legal/{page}")

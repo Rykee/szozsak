@@ -3,6 +3,7 @@ import { isMuted, setMuted } from "./sound";
 const CHART = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M4 20h4V10H4v10zm6 0h4V4h-4v16zm6 0h4v-7h-4v7z"/></svg>`;
 const HOME = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 3 2 12h3v8h5v-6h4v6h5v-8h3L12 3z"/></svg>`;
 const INVITE = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>`;
+const PERSON = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>`;
 const SPEAKER =`<path fill="currentColor" d="M4 9v6h4l5 4V5L8 9H4z"/>`;
 const SOUND_ON = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">${SPEAKER}<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>`;
 const SOUND_OFF = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">${SPEAKER}<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M16 9l5 6M21 9l-5 6"/></svg>`;
@@ -69,9 +70,14 @@ function homeButton(onClick: () => void): HTMLButtonElement {
   return iconButton("Főoldal", HOME, onClick);
 }
 
-/** The button that opens Discord's invite dialog. */
-export function inviteButton(onClick: () => void): HTMLButtonElement {
+/** The button that invites others to the match. */
+export function inviteButton(onClick: (button: HTMLButtonElement) => void): HTMLButtonElement {
   return iconButton("Meghívás", INVITE, onClick);
+}
+
+/** The button that opens the account screen. */
+export function accountButton(onClick: () => void): HTMLButtonElement {
+  return iconButton("Fiók", PERSON, onClick);
 }
 
 /** The button that opens the results window. */

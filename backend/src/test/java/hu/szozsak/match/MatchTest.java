@@ -3,7 +3,7 @@ package hu.szozsak.match;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import hu.szozsak.domain.DiscordUserId;
+import hu.szozsak.domain.PlayerId;
 import hu.szozsak.domain.Game;
 import hu.szozsak.domain.Word;
 import hu.szozsak.match.Match.Entry;
@@ -22,13 +22,13 @@ class MatchTest {
 	private static final Instant START = Instant.parse("2026-12-03T10:00:00Z");
 	private static final Duration LIMIT = Duration.ofMinutes(10);
 
-	private static final DiscordUserId ANNA = new DiscordUserId(1);
-	private static final DiscordUserId BELA = new DiscordUserId(2);
-	private static final DiscordUserId CILI = new DiscordUserId(3);
-	private static final DiscordUserId DANI = new DiscordUserId(4);
+	private static final PlayerId ANNA = new PlayerId(1);
+	private static final PlayerId BELA = new PlayerId(2);
+	private static final PlayerId CILI = new PlayerId(3);
+	private static final PlayerId DANI = new PlayerId(4);
 
 	/** A player who guessed each word at START plus the matching number of seconds. */
-	private static Entry player(DiscordUserId id, String name, Object... guessesAndSeconds) {
+	private static Entry player(PlayerId id, String name, Object... guessesAndSeconds) {
 		var guesses = new ArrayList<Word>();
 		var times = new ArrayList<Instant>();
 		for (int i = 0; i < guessesAndSeconds.length; i += 2) {

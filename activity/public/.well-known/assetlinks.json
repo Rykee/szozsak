@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.deathscoffer.szozsak",
+      "sha256_cert_fingerprints": ["9F:F3:D5:A9:36:AD:B5:EC:CB:59:47:E8:96:D7:AB:79:9E:A7:05:C3:E5:F2:5E:58:4A:8B:D6:E3:3D:DB:CD:5E"]
+    }
+  }
+]

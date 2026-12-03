@@ -13,8 +13,8 @@ import static hu.szozsak.match.MatchRejectedException.Reason.NOT_IN_MATCH;
 import static hu.szozsak.match.MatchRejectedException.Reason.TOO_MANY_REACTIONS;
 
 import hu.szozsak.domain.Attempt;
-import hu.szozsak.domain.DiscordUser;
-import hu.szozsak.domain.DiscordUserId;
+import hu.szozsak.domain.Player;
+import hu.szozsak.domain.PlayerId;
 import hu.szozsak.domain.Game;
 import hu.szozsak.domain.GameStatus;
 import hu.szozsak.domain.Letter;
@@ -22,7 +22,6 @@ import hu.szozsak.domain.Word;
 import hu.szozsak.game.AttemptConflictException;
 import hu.szozsak.game.GuessReader;
 import hu.szozsak.match.Match.Entry;
-import hu.szozsak.player.Players;
 import hu.szozsak.puzzle.NoAnswerWordsException;
 import hu.szozsak.puzzle.PuzzleCalendar;
 import java.time.Clock;
@@ -60,7 +59,7 @@ public class MatchService {
 	 * first, the follow-up match if there is one, and the rows the players still playing are typing.
 	 */
 	public record Snapshot(Match match, Instant now, List<ReactionEvent> reactions, Optional<Rematch> rematch,
-			Map<DiscordUserId, List<String>> drafts) {
+			Map<PlayerId, List<String>> drafts) {
 
 		public MatchStatus status() {
 			return match.status(now);
@@ -70,13 +69,13 @@ public class MatchService {
 	private record Stored(long id, Match match) {
 	}
 
-	private record Header(long id, Word answer, DiscordUserId host, Instant startedAt) {
+	private record Header(long id, Word answer, PlayerId host, Instant startedAt) {
 	}
 
-	private record PlayerRow(DiscordUserId id, String displayName) {
+	private record PlayerRow(PlayerId id, String displayName) {
 	}
 
-	private record AttemptRow(DiscordUserId player, Word guess, Instant at) {
+	private record AttemptRow(PlayerId player, Word guess, Instant at) {
 	}
 
 	private static final int CODE_TRIES = 20;
@@ -91,10 +90,9 @@ public class MatchService {
 	private final Duration timeLimit;
 	private final int maxPlayers;
 	private final int maxSpectators;
-	private final Players players;
 	private final MatchDrafts drafts;
 
-	MatchService(JdbcClient jdbc, GuessReader guesses, PuzzleCalendar calendar, Clock clock, Players players, MatchDrafts drafts,
+	MatchService(JdbcClient jdbc, GuessReader guesses, PuzzleCalendar calendar, Clock clock, MatchDrafts drafts,
 			@Value("${szozsak.match.time-limit}") Duration timeLimit, @Value("${szozsak.match.max-players}") int maxPlayers,
 			@Value("${szozsak.match.max-spectators}") int maxSpectators) {
 		this.jdbc = jdbc;
@@ -104,7 +102,6 @@ public class MatchService {
 		this.timeLimit = timeLimit;
 		this.maxPlayers = maxPlayers;
 		this.maxSpectators = maxSpectators;
-		this.players = players;
 		this.drafts = drafts;
 	}
 
@@ -117,14 +114,14 @@ public class MatchService {
 	 * instance the client says it is in, null for none. Nothing verifies it.
 	 */
 	@Transactional
-	public Snapshot create(DiscordUser host, String instanceId) {
+	public Snapshot create(Player host, String instanceId) {
 		Instant now = clock.instant();
 		String instance = instanceId == null || instanceId.isBlank() ? null : instanceId.strip();
 		return snapshot(insertMatch(host, now, instance, null), now);
 	}
 
 	/** Inserts a match with a free code, and the host joins it. {@code rematchOf} is the match this one follows, or null. */
-	private MatchCode insertMatch(DiscordUser host, Instant now, String instance, Long rematchOf) {
+	private MatchCode insertMatch(Player host, Instant now, String instance, Long rematchOf) {
 		long wordId = pickAnswerWord();
 		for (int tries = 0; tries < CODE_TRIES; tries++) {
 			MatchCode code = MatchCode.random();
@@ -136,7 +133,7 @@ public class MatchService {
 					""")
 					.param("code", code.value())
 					.param("word", wordId)
-					.param("host", host.id().snowflake())
+					.param("host", host.id().value())
 					.param("now", utc(now))
 					.param("instance", instance)
 					.param("rematchOf", rematchOf)
@@ -155,12 +152,12 @@ public class MatchService {
 	 * again keeps the role you have.
 	 */
 	@Transactional
-	public Snapshot join(DiscordUser user, String typedCode) {
+	public Snapshot join(Player user, String typedCode) {
 		Instant now = clock.instant();
 		return joinLocked(user, require(typedCode, now, true), now);
 	}
 
-	private Snapshot joinLocked(DiscordUser user, Stored stored, Instant now) {
+	private Snapshot joinLocked(Player user, Stored stored, Instant now) {
 		Match match = stored.match();
 		if (match.roleOf(user.id()).isPresent()) {
 			return snapshot(stored, now);
@@ -181,7 +178,7 @@ public class MatchService {
 
 	/** Starts everyone's clock. Starting a match that has started changes nothing. */
 	@Transactional
-	public Snapshot start(DiscordUser user, String typedCode) {
+	public Snapshot start(Player user, String typedCode) {
 		Instant now = clock.instant();
 		Stored stored = require(typedCode, now, true);
 		Match match = stored.match();
@@ -198,7 +195,7 @@ public class MatchService {
 		return snapshot(stored, now);
 	}
 
-	public Snapshot get(DiscordUser user, String typedCode) {
+	public Snapshot get(Player user, String typedCode) {
 		Instant now = clock.instant();
 		Stored stored = require(typedCode, now, false);
 		if (stored.match().roleOf(user.id()).isEmpty()) {
@@ -212,7 +209,7 @@ public class MatchService {
 	 * {@link #REACTION_GAP}. The match row is locked so two quick taps cannot both pass the check.
 	 */
 	@Transactional
-	public Snapshot react(DiscordUser user, String typedCode, String emoji) {
+	public Snapshot react(Player user, String typedCode, String emoji) {
 		Instant now = clock.instant();
 		Stored stored = require(typedCode, now, true);
 		if (stored.match().roleOf(user.id()).isEmpty()) {
@@ -221,22 +218,22 @@ public class MatchService {
 		Reaction reaction = Reaction.parse(emoji).orElseThrow(() -> new MatchRejectedException(INVALID_REACTION));
 		Optional<Instant> previous = jdbc.sql("""
 				select created_at from match_reaction
-				where discord_user_id = :player
+				where player_id = :player
 				order by id desc
 				limit 1
 				""")
-				.param("player", user.id().snowflake())
+				.param("player", user.id().value())
 				.query((rs, row) -> instant(rs.getObject("created_at", OffsetDateTime.class)))
 				.optional();
 		if (previous.isPresent() && Duration.between(previous.get(), now).compareTo(REACTION_GAP) < 0) {
 			throw new MatchRejectedException(TOO_MANY_REACTIONS);
 		}
 		jdbc.sql("""
-				insert into match_reaction (match_id, discord_user_id, emoji, created_at)
+				insert into match_reaction (match_id, player_id, emoji, created_at)
 				values (:match, :player, :emoji, :now)
 				""")
 				.param("match", stored.id())
-				.param("player", user.id().snowflake())
+				.param("player", user.id().value())
 				.param("emoji", reaction.emoji())
 				.param("now", utc(now))
 				.update();
@@ -247,7 +244,7 @@ public class MatchService {
 	 * Plays one guess. Nothing is stored when the guess is rejected, so a rejected guess never uses up
 	 * an attempt.
 	 */
-	public Snapshot play(DiscordUser user, String typedCode, Word tiles) {
+	public Snapshot play(Player user, String typedCode, Word tiles) {
 		Instant now = clock.instant();
 		Stored stored = require(typedCode, now, false);
 		Match match = stored.match();
@@ -256,11 +253,11 @@ public class MatchService {
 		Attempt attempt = entry.game().play(guess);
 		try {
 			jdbc.sql("""
-					insert into match_attempt (match_id, discord_user_id, attempt_no, letters, created_at)
+					insert into match_attempt (match_id, player_id, attempt_no, letters, created_at)
 					values (:match, :player, :number, :letters, :now)
 					""")
 					.param("match", stored.id())
-					.param("player", user.id().snowflake())
+					.param("player", user.id().value())
 					.param("number", entry.game().attempts().size() + 1)
 					.param("letters", attempt.guess().key())
 					.param("now", utc(now))
@@ -277,7 +274,7 @@ public class MatchService {
 	 * Hungarian letters only: whether they make a word is the guess's business. Typing after your own game
 	 * is over shows nothing.
 	 */
-	public void draft(DiscordUser user, String typedCode, int row, List<String> letters) {
+	public void draft(Player user, String typedCode, int row, List<String> letters) {
 		if (letters.size() > Word.LENGTH || !letters.stream().allMatch(letter -> Letter.fromText(letter).isPresent())) {
 			throw new MatchRejectedException(INVALID_DRAFT);
 		}
@@ -290,7 +287,7 @@ public class MatchService {
 	}
 
 	/** The caller's board in a match that is being played, or why there is none. */
-	private static Entry playing(DiscordUser user, Match match, Instant now) {
+	private static Entry playing(Player user, Match match, Instant now) {
 		MatchRole role = match.roleOf(user.id()).orElseThrow(() -> new MatchRejectedException(NOT_IN_MATCH));
 		if (role == MatchRole.SPECTATOR) {
 			throw new MatchRejectedException(NOT_A_PLAYER);
@@ -323,26 +320,25 @@ public class MatchService {
 				.orElseThrow(NoAnswerWordsException::new);
 	}
 
-	private void addPlayer(long matchId, DiscordUser user, Instant now) {
-		players.remember(user);
+	private void addPlayer(long matchId, Player user, Instant now) {
 		jdbc.sql("""
-				insert into match_player (match_id, discord_user_id, display_name, joined_at)
+				insert into match_player (match_id, player_id, display_name, joined_at)
 				values (:match, :player, :name, :now)
 				""")
 				.param("match", matchId)
-				.param("player", user.id().snowflake())
+				.param("player", user.id().value())
 				.param("name", user.displayName())
 				.param("now", utc(now))
 				.update();
 	}
 
-	private void addSpectator(long matchId, DiscordUser user, Instant now) {
+	private void addSpectator(long matchId, Player user, Instant now) {
 		jdbc.sql("""
-				insert into match_spectator (match_id, discord_user_id, display_name, joined_at)
+				insert into match_spectator (match_id, player_id, display_name, joined_at)
 				values (:match, :player, :name, :now)
 				""")
 				.param("match", matchId)
-				.param("player", user.id().snowflake())
+				.param("player", user.id().value())
 				.param("name", user.displayName())
 				.param("now", utc(now))
 				.update();
@@ -355,7 +351,7 @@ public class MatchService {
 	 * two follow-ups.
 	 */
 	@Transactional
-	public Snapshot rematch(DiscordUser user, String typedCode) {
+	public Snapshot rematch(Player user, String typedCode) {
 		Instant now = clock.instant();
 		Stored old = require(typedCode, now, true);
 		if (old.match().roleOf(user.id()).isEmpty()) {
@@ -392,7 +388,7 @@ public class MatchService {
 	}
 
 	/** The rows being typed, while the match is played, by the players still playing. */
-	private Map<DiscordUserId, List<String>> drafts(Match match, Instant now) {
+	private Map<PlayerId, List<String>> drafts(Match match, Instant now) {
 		if (match.status(now) != MatchStatus.PLAYING) {
 			return Map.of();
 		}
@@ -407,7 +403,7 @@ public class MatchService {
 	private Optional<Rematch> rematch(long matchId) {
 		return jdbc.sql("""
 				select f.code, p.display_name
-				from match f join match_player p on p.match_id = f.id and p.discord_user_id = f.host_id
+				from match f join match_player p on p.match_id = f.id and p.player_id = f.host_id
 				where f.rematch_of = :id
 				""")
 				.param("id", matchId)
@@ -420,8 +416,8 @@ public class MatchService {
 		List<ReactionEvent> newestFirst = jdbc.sql("""
 				select r.id, r.emoji,
 					coalesce(
-						(select p.display_name from match_player p where p.match_id = r.match_id and p.discord_user_id = r.discord_user_id),
-						(select s.display_name from match_spectator s where s.match_id = r.match_id and s.discord_user_id = r.discord_user_id)
+						(select p.display_name from match_player p where p.match_id = r.match_id and p.player_id = r.player_id),
+						(select s.display_name from match_spectator s where s.match_id = r.match_id and s.player_id = r.player_id)
 					) as name
 				from match_reaction r
 				where r.match_id = :id and r.created_at > :since
@@ -460,26 +456,26 @@ public class MatchService {
 				.query((rs, row) -> new Header(
 						rs.getLong("id"),
 						Word.parse(rs.getString("letters")),
-						new DiscordUserId(rs.getLong("host_id")),
+						new PlayerId(rs.getLong("host_id")),
 						instant(rs.getObject("started_at", OffsetDateTime.class))))
 				.optional();
 		return header.map(h -> {
 			List<PlayerRow> players = jdbc.sql("""
-					select discord_user_id, display_name from match_player
+					select player_id, display_name from match_player
 					where match_id = :id
-					order by joined_at, discord_user_id
+					order by joined_at, player_id
 					""")
 					.param("id", h.id())
-					.query((rs, row) -> new PlayerRow(new DiscordUserId(rs.getLong("discord_user_id")), rs.getString("display_name")))
+					.query((rs, row) -> new PlayerRow(new PlayerId(rs.getLong("player_id")), rs.getString("display_name")))
 					.list();
-			Map<DiscordUserId, List<AttemptRow>> attempts = jdbc.sql("""
-					select discord_user_id, letters, created_at from match_attempt
+			Map<PlayerId, List<AttemptRow>> attempts = jdbc.sql("""
+					select player_id, letters, created_at from match_attempt
 					where match_id = :id
-					order by discord_user_id, attempt_no
+					order by player_id, attempt_no
 					""")
 					.param("id", h.id())
 					.query((rs, row) -> new AttemptRow(
-							new DiscordUserId(rs.getLong("discord_user_id")),
+							new PlayerId(rs.getLong("player_id")),
 							Word.parse(rs.getString("letters")),
 							instant(rs.getObject("created_at", OffsetDateTime.class))))
 					.list().stream()
@@ -490,12 +486,12 @@ public class MatchService {
 				return new Entry(player.id(), player.displayName(), game, rows.stream().map(AttemptRow::at).toList());
 			}).toList();
 			List<Match.Spectator> spectators = jdbc.sql("""
-					select discord_user_id, display_name from match_spectator
+					select player_id, display_name from match_spectator
 					where match_id = :id
-					order by joined_at, discord_user_id
+					order by joined_at, player_id
 					""")
 					.param("id", h.id())
-					.query((rs, row) -> new Match.Spectator(new DiscordUserId(rs.getLong("discord_user_id")), rs.getString("display_name")))
+					.query((rs, row) -> new Match.Spectator(new PlayerId(rs.getLong("player_id")), rs.getString("display_name")))
 					.list();
 			return new Stored(h.id(), new Match(code, h.answer(), h.host(), h.startedAt(), timeLimit, entries, spectators));
 		});

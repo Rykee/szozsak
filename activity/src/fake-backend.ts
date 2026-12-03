@@ -7,6 +7,7 @@ import { boardOf, checkGuess, score, WORDS, type FakeOptions } from "./fake-game
 import { pageAfter, pastDailies, pastMatches } from "./fake-history";
 import { fakeDailyStandings, fakeMatchStandings } from "./fake-leaderboard";
 import { createFakeMatch, type FakeMatch, type MatchSpec, OPPONENTS, YOU } from "./fake-match";
+import type { Login, Me } from "./account";
 import type { GameView } from "./game";
 import type { DailyHistoryItem, MatchHistoryItem } from "./history";
 import type { MatchView } from "./match";
@@ -23,8 +24,15 @@ function isoDay(at: number): string {
   return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
 }
 
+/** The account after a username and password were added: a guest takes the username as their name. */
+function signedUp(me: Me, username: string): Me {
+  const logins: Login[] = [...me.logins, "PASSWORD"];
+  return { ...me, name: me.guest ? username : me.name, guest: false, logins, username };
+}
+
 export function createFakeBackend(options: FakeOptions): Backend {
   const startedAt = Date.now();
+  let me: Me = { id: "1", name: "Vendég 4821", guest: true, logins: [], username: null };
   let game: GameView = { puzzleNumber: TODAY, ...boardOf([], options.dailyAnswer, "when-over") };
   const dailies = pastDailies(TODAY, startedAt);
   const past = pastMatches(27, startedAt);
@@ -205,5 +213,27 @@ export function createFakeBackend(options: FakeOptions): Backend {
     dailyHistory: async (before) => pageAfter(dailyItems(Date.now()), before, (item) => item.puzzleNumber),
     dailyLeaderboard: async () => fakeDailyStandings(),
     matchLeaderboard: async () => fakeMatchStandings(),
+    me: async () => ({ ...me, logins: [...me.logins] }),
+    rename: async (name) => {
+      const clean = name.trim();
+      if (clean === "" || [...clean].length > 24) throw new ApiError(422, "INVALID_NAME", "A név 1–24 karakter legyen.");
+      me = { ...me, name: clean };
+      return me;
+    },
+    deleteAccount: async () => {
+      me = { id: "2", name: "Vendég 0002", guest: true, logins: [], username: null };
+    },
+    register: async (username, password) => {
+      if (!/^[\p{L}\p{N}._-]{3,24}$/u.test(username)) throw new ApiError(422, "INVALID_USERNAME", "A felhasználónév 3–24 betű, szám, pont, kötőjel vagy aláhúzás lehet.");
+      if (password.length < 8) throw new ApiError(422, "INVALID_PASSWORD", "A jelszó legalább 8 karakter legyen, és ne legyen túl hosszú.");
+      if (username.toLowerCase() === "foglalt") throw new ApiError(409, "USERNAME_TAKEN", "Ez a felhasználónév már foglalt.");
+      me = signedUp(me, username);
+      return "fake-session";
+    },
+    logIn: async (username, password) => {
+      if (password !== "jelszo123") throw new ApiError(400, "INVALID_LOGIN", "Hibás felhasználónév vagy jelszó.");
+      me = { id: "3", name: username, guest: false, logins: ["PASSWORD"], username };
+      return "fake-session";
+    },
   };
 }

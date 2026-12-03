@@ -1,7 +1,7 @@
 package hu.szozsak.game;
 
 import hu.szozsak.domain.Attempt;
-import hu.szozsak.domain.DiscordUserId;
+import hu.szozsak.domain.PlayerId;
 import hu.szozsak.domain.Game;
 import hu.szozsak.domain.GameStatus;
 import hu.szozsak.domain.Word;
@@ -52,18 +52,18 @@ public class GameService {
 	 * never leaves through the history. The answer of every day listed is safe to show: the day is over
 	 * or the game is.
 	 */
-	public HistoryPage history(DiscordUserId player, Integer before) {
+	public HistoryPage history(PlayerId player, Integer before) {
 		LocalDate today = calendar.today();
 		LocalDate limit = before == null ? today.plusDays(1) : calendar.date(before);
 		// One day more than a page, and one more in case today is left out.
 		List<LocalDate> dates = jdbc.sql("""
 				select puzzle_date from attempt
-				where discord_user_id = :player and puzzle_date < :limit
+				where player_id = :player and puzzle_date < :limit
 				group by puzzle_date
 				order by puzzle_date desc
 				limit :count
 				""")
-				.param("player", player.snowflake())
+				.param("player", player.value())
 				.param("limit", limit)
 				.param("count", HISTORY_PAGE + 2)
 				.query(LocalDate.class)
@@ -76,10 +76,10 @@ public class GameService {
 				from attempt a
 				join daily_puzzle p on p.puzzle_date = a.puzzle_date
 				join word w on w.id = p.word_id
-				where a.discord_user_id = :player and a.puzzle_date in (:dates)
+				where a.player_id = :player and a.puzzle_date in (:dates)
 				order by a.attempt_no
 				""")
-				.param("player", player.snowflake())
+				.param("player", player.value())
 				.param("dates", dates)
 				.query((rs, row) -> new GuessRow(rs.getObject("puzzle_date", LocalDate.class),
 						Word.parse(rs.getString("guess")), Word.parse(rs.getString("answer"))))
@@ -97,7 +97,7 @@ public class GameService {
 		return new HistoryPage(more ? played.subList(0, HISTORY_PAGE) : played, more);
 	}
 
-	public PlayerGame today(DiscordUserId player) {
+	public PlayerGame today(PlayerId player) {
 		Puzzle puzzle = puzzles.today();
 		return new PlayerGame(puzzle, load(puzzle, player));
 	}
@@ -106,7 +106,7 @@ public class GameService {
 	 * Plays one guess. Nothing is stored when the guess is rejected, so a rejected guess never uses up
 	 * an attempt.
 	 */
-	public PlayerGame play(DiscordUserId player, int puzzleNumber, Word tiles) {
+	public PlayerGame play(PlayerId player, int puzzleNumber, Word tiles) {
 		Puzzle puzzle = puzzles.today();
 		if (puzzleNumber != puzzle.number()) {
 			throw new PuzzleExpiredException(puzzleNumber, puzzle.number());
@@ -117,11 +117,11 @@ public class GameService {
 		Attempt attempt = game.play(guess);
 		try {
 			jdbc.sql("""
-					insert into attempt (puzzle_date, discord_user_id, attempt_no, letters)
+					insert into attempt (puzzle_date, player_id, attempt_no, letters)
 					values (:date, :player, :number, :letters)
 					""")
 					.param("date", puzzle.date())
-					.param("player", player.snowflake())
+					.param("player", player.value())
 					.param("number", game.attempts().size() + 1)
 					.param("letters", guess.key())
 					.update();
@@ -131,14 +131,14 @@ public class GameService {
 		return new PlayerGame(puzzle, game.with(attempt));
 	}
 
-	private Game load(Puzzle puzzle, DiscordUserId player) {
+	private Game load(Puzzle puzzle, PlayerId player) {
 		List<Word> played = jdbc.sql("""
 				select letters from attempt
-				where puzzle_date = :date and discord_user_id = :player
+				where puzzle_date = :date and player_id = :player
 				order by attempt_no
 				""")
 				.param("date", puzzle.date())
-				.param("player", player.snowflake())
+				.param("player", player.value())
 				.query((rs, row) -> Word.parse(rs.getString("letters")))
 				.list();
 		return Game.replay(puzzle.answer().word(), played);

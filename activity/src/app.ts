@@ -1,20 +1,20 @@
 import { ApiError, type Backend } from "./api";
 import { startDaily } from "./daily";
-import type { DiscordContext } from "./discord";
+import { startAccount } from "./account-screen";
 import { startArchive } from "./finished";
 import type { GameView } from "./game";
 import type { DailyHistoryItem } from "./history";
 import { type HistoryTab, renderPastDaily, startHistory } from "./history-screen";
-import { type HeaderOptions, inviteButton, renderHeader, soundButton, statsButton } from "./header";
+import { accountButton, type HeaderOptions, inviteButton, renderHeader, soundButton, statsButton } from "./header";
 import { renderHome } from "./home";
 import type { LeaderboardTab } from "./leaderboard";
 import { startLeaderboard } from "./leaderboard-screen";
 import type { FinishedView, MatchView } from "./match";
 import { startMatch } from "./match-screen";
+import type { Platform } from "./platform";
 
 export type Screen =
   | { kind: "loading" }
-  | { kind: "outside-discord" }
   | { kind: "error"; message: string }
   | { kind: "home" }
   | { kind: "daily"; game: GameView }
@@ -22,12 +22,12 @@ export type Screen =
   | { kind: "history"; tab: HistoryTab }
   | { kind: "leaderboard"; tab: LeaderboardTab }
   | { kind: "past-match"; view: FinishedView }
-  | { kind: "past-daily"; item: DailyHistoryItem };
+  | { kind: "past-daily"; item: DailyHistoryItem }
+  | { kind: "account"; notice: string | null };
 
 function headerOptions(screen: Screen, home: () => void): HeaderOptions {
   switch (screen.kind) {
     case "loading":
-    case "outside-discord":
     case "error":
     case "home":
       return {};
@@ -38,6 +38,7 @@ function headerOptions(screen: Screen, home: () => void): HeaderOptions {
     case "leaderboard":
     case "past-match":
     case "past-daily":
+    case "account":
       return { onHome: home };
     default: {
       const _exhaustive: never = screen;
@@ -46,9 +47,15 @@ function headerOptions(screen: Screen, home: () => void): HeaderOptions {
   }
 }
 
+/** Briefly says something on a header button, such as that the invite link was copied. */
+function flash(target: HTMLButtonElement, message: string): void {
+  target.dataset.flash = message;
+  window.setTimeout(() => delete target.dataset.flash, 2200);
+}
+
 /** Draws screens into app. Showing a screen first stops everything the previous one started. */
-export function createApp(app: HTMLElement, backend: Backend, discord: DiscordContext): (screen: Screen) => void {
-  const { instanceId } = discord;
+export function createApp(app: HTMLElement, backend: Backend, platform: Platform): (screen: Screen) => void {
+  const { instanceId, invite } = platform;
   let leaving = new AbortController();
 
   function render(screen: Screen): void {
@@ -63,10 +70,6 @@ export function createApp(app: HTMLElement, backend: Backend, discord: DiscordCo
       case "loading":
         body.textContent = "Betöltés…";
         break;
-      case "outside-discord":
-        body.innerHTML = `<p>A Szózsák egy Discord-játék. Indítsd el egy Discord-szerveren az alkalmazások közül.</p>
-        <p class="links"><a href="/api/legal/terms">Felhasználási feltételek</a> · <a href="/api/legal/privacy">Adatkezelési tájékoztató</a></p>`;
-        break;
       case "error":
         body.classList.add("screen--error");
         body.textContent = screen.message;
@@ -80,11 +83,13 @@ export function createApp(app: HTMLElement, backend: Backend, discord: DiscordCo
             joinMatch: async (code) => render({ kind: "match", view: await backend.joinMatch(code) }),
             history: () => render({ kind: "history", tab: "matches" }),
             leaderboard: () => render({ kind: "leaderboard", tab: "daily" }),
+            me: backend.me,
+            account: () => render({ kind: "account", notice: null }),
             openMatches: instanceId === null ? null : () => backend.instanceMatches(instanceId),
           },
           signal,
         );
-        header.actions.append(soundButton());
+        header.actions.append(soundButton(), accountButton(() => render({ kind: "account", notice: null })));
         break;
       case "daily": {
         const controls = startDaily(
@@ -111,11 +116,19 @@ export function createApp(app: HTMLElement, backend: Backend, discord: DiscordCo
             rematch: () => backend.rematch(code),
             join: (other) => backend.joinMatch(other),
           },
-          { onHome: home, onEnter: (view) => render({ kind: "match", view }), invite: discord.invite },
+          { onHome: home, onEnter: (view) => render({ kind: "match", view }), invite: invite === null ? null : () => invite(code) },
           signal,
         );
-        const { invite } = discord;
-        if (invite !== null) header.actions.append(inviteButton(() => void invite().catch(() => undefined)));
+        if (invite !== null) {
+          header.actions.append(
+            inviteButton((self) => {
+              invite(code).then(
+                (message) => message !== null && flash(self, message),
+                () => flash(self, "Nem sikerült meghívni."),
+              );
+            }),
+          );
+        }
         header.actions.append(soundButton());
         break;
       }
@@ -146,6 +159,10 @@ export function createApp(app: HTMLElement, backend: Backend, discord: DiscordCo
         break;
       case "past-daily":
         body.replaceChildren(renderPastDaily(screen.item, () => render({ kind: "history", tab: "daily" })));
+        header.actions.append(soundButton());
+        break;
+      case "account":
+        startAccount(body, { backend, platform: platform.account }, screen.notice, signal);
         header.actions.append(soundButton());
         break;
       default: {

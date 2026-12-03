@@ -1,6 +1,6 @@
 package hu.szozsak.match;
 
-import hu.szozsak.domain.DiscordUser;
+import hu.szozsak.domain.Player;
 import hu.szozsak.domain.Game;
 import hu.szozsak.domain.GameStatus;
 import hu.szozsak.domain.Mark;
@@ -90,7 +90,7 @@ class MatchController {
 	}
 
 	@PostMapping("/api/matches")
-	MatchView create(@AuthenticationPrincipal DiscordUser user, @Valid @RequestBody(required = false) CreateRequest request) {
+	MatchView create(@AuthenticationPrincipal Player user, @Valid @RequestBody(required = false) CreateRequest request) {
 		return view(matches.create(user, request == null ? null : request.instanceId()), user);
 	}
 
@@ -100,56 +100,56 @@ class MatchController {
 	}
 
 	@PostMapping("/api/matches/{code}/players")
-	MatchView join(@AuthenticationPrincipal DiscordUser user, @PathVariable String code) {
+	MatchView join(@AuthenticationPrincipal Player user, @PathVariable String code) {
 		return view(matches.join(user, code), user);
 	}
 
 	@PostMapping("/api/matches/{code}/start")
-	MatchView start(@AuthenticationPrincipal DiscordUser user, @PathVariable String code) {
+	MatchView start(@AuthenticationPrincipal Player user, @PathVariable String code) {
 		return view(matches.start(user, code), user);
 	}
 
 	/** Declared by its own path, so "history" is never read as a match code. */
 	@GetMapping("/api/matches/history")
-	MatchListings.HistoryPage history(@AuthenticationPrincipal DiscordUser user,
+	MatchListings.HistoryPage history(@AuthenticationPrincipal Player user,
 			@RequestParam(required = false) String before) {
 		return listings.history(user.id(), before);
 	}
 
 	@GetMapping("/api/matches/{code}")
-	MatchView get(@AuthenticationPrincipal DiscordUser user, @PathVariable String code) {
+	MatchView get(@AuthenticationPrincipal Player user, @PathVariable String code) {
 		return view(matches.get(user, code), user);
 	}
 
 	@PostMapping("/api/matches/{code}/reactions")
-	MatchView react(@AuthenticationPrincipal DiscordUser user, @PathVariable String code,
+	MatchView react(@AuthenticationPrincipal Player user, @PathVariable String code,
 			@RequestBody ReactionRequest request) {
 		return view(matches.react(user, code, request.emoji()), user);
 	}
 
 	@PostMapping("/api/matches/{code}/rematch")
-	MatchView rematch(@AuthenticationPrincipal DiscordUser user, @PathVariable String code) {
+	MatchView rematch(@AuthenticationPrincipal Player user, @PathVariable String code) {
 		return view(matches.rematch(user, code), user);
 	}
 
 	@PutMapping("/api/matches/{code}/draft")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	void draft(@AuthenticationPrincipal DiscordUser user, @PathVariable String code, @Valid @RequestBody DraftRequest request) {
+	void draft(@AuthenticationPrincipal Player user, @PathVariable String code, @Valid @RequestBody DraftRequest request) {
 		matches.draft(user, code, request.row(), request.letters());
 	}
 
 	@GetMapping("/api/leaderboard/matches")
-	Standings<MatchLeaderboard.Entry> leaderboard(@AuthenticationPrincipal DiscordUser user) {
+	Standings<MatchLeaderboard.Entry> leaderboard(@AuthenticationPrincipal Player user) {
 		return leaderboard.standings(user.id());
 	}
 
 	@PostMapping("/api/matches/{code}/attempts")
-	MatchView attempt(@AuthenticationPrincipal DiscordUser user, @PathVariable String code,
+	MatchView attempt(@AuthenticationPrincipal Player user, @PathVariable String code,
 			@Valid @RequestBody AttemptRequest request) {
 		return view(matches.play(user, code, Word.ofLetters(request.letters())), user);
 	}
 
-	private MatchView view(MatchService.Snapshot snapshot, DiscordUser caller) {
+	private MatchView view(MatchService.Snapshot snapshot, Player caller) {
 		Match match = snapshot.match();
 		MatchStatus status = snapshot.status();
 		boolean finished = status == MatchStatus.FINISHED;

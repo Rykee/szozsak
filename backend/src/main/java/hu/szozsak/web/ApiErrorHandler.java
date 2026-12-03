@@ -1,7 +1,8 @@
 package hu.szozsak.web;
 
-import hu.szozsak.discord.DiscordUnavailableException;
-import hu.szozsak.discord.InvalidCodeException;
+import hu.szozsak.account.AccountRejectedException;
+import hu.szozsak.account.InvalidCodeException;
+import hu.szozsak.account.ProviderUnavailableException;
 import hu.szozsak.domain.GameOverException;
 import hu.szozsak.domain.InvalidWordException;
 import hu.szozsak.game.AttemptConflictException;
@@ -36,10 +37,10 @@ class ApiErrorHandler {
 		return new ApiError("INVALID_CODE", e.getMessage());
 	}
 
-	@ExceptionHandler(DiscordUnavailableException.class)
+	@ExceptionHandler(ProviderUnavailableException.class)
 	@ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
-	ApiError discordUnavailable(DiscordUnavailableException e) {
-		return new ApiError("DISCORD_UNAVAILABLE", e.getMessage());
+	ApiError providerUnavailable(ProviderUnavailableException e) {
+		return new ApiError("PROVIDER_UNAVAILABLE", "A bejelentkezési szolgáltatás nem válaszol. Próbáld újra később.");
 	}
 
 	@ExceptionHandler(NotInWordListException.class)
@@ -58,6 +59,11 @@ class ApiErrorHandler {
 	@ResponseStatus(HttpStatus.CONFLICT)
 	ApiError puzzleExpired(PuzzleExpiredException e) {
 		return new ApiError("PUZZLE_EXPIRED", e.getMessage());
+	}
+
+	@ExceptionHandler(AccountRejectedException.class)
+	ResponseEntity<ApiError> accountRejected(AccountRejectedException e) {
+		return ResponseEntity.status(e.reason().status()).body(new ApiError(e.reason().name(), e.getMessage()));
 	}
 
 	@ExceptionHandler(MatchRejectedException.class)

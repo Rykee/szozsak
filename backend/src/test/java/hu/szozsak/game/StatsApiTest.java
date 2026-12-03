@@ -64,7 +64,7 @@ class StatsApiTest {
 	private void day(LocalDate date, String... guesses) {
 		jdbc.sql("insert into daily_puzzle (puzzle_date, word_id) values (:date, :word)").param("date", date).param("word", torna).update();
 		for (int i = 0; i < guesses.length; i++) {
-			jdbc.sql("insert into attempt (puzzle_date, discord_user_id, attempt_no, letters) values (:date, 5, :n, :letters)")
+			jdbc.sql("insert into attempt (puzzle_date, player_id, attempt_no, letters) values (:date, 5, :n, :letters)")
 					.param("date", date).param("n", i + 1).param("letters", Word.parse(guesses[i]).key()).update();
 		}
 	}

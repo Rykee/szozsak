@@ -1,3 +1,4 @@
+import type { Me } from "./account";
 import { ApiError } from "./api";
 import { button, el } from "./dom";
 import type { OpenMatch } from "./match";
@@ -13,6 +14,8 @@ export type HomeActions = {
   leaderboard: () => void;
   /** The open matches of this Activity instance, or null where there is no instance to list. */
   openMatches: (() => Promise<OpenMatch[]>) | null;
+  me: () => Promise<Me>;
+  account: () => void;
 };
 
 export const OPEN_MATCHES_REFRESH_MS = 3000;
@@ -112,7 +115,16 @@ export function renderHome(root: HTMLElement, actions: HomeActions, signal: Abor
     }
   }
 
-  home.append(daily, create, open, el("p", "home-divider", "vagy csatlakozz egy játékhoz"), form, links, error);
+  const who = el("p", "home-who");
+  home.append(daily, create, open, el("p", "home-divider", "vagy csatlakozz egy játékhoz"), form, links, error, who);
   root.replaceChildren(home);
+  actions.me().then(
+    (me) => {
+      if (signal.aborted) return;
+      const link = button(me.guest ? "Bejelentkezés" : "Fiók", "link-button", actions.account);
+      who.replaceChildren(document.createTextNode(me.guest ? "Vendégként játszol · " : `${me.name} · `), link);
+    },
+    () => undefined,
+  );
   if (actions.openMatches !== null) void keepListed(actions.openMatches);
 }
