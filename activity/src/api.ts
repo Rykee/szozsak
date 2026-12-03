@@ -36,52 +36,56 @@ export async function exchangeCode(code: string): Promise<string> {
   throw new ApiError(502, "BAD_TOKEN_RESPONSE", "A szerver nem adott hozzáférési tokent.");
 }
 
-export async function fetchToday(accessToken: string): Promise<GameView> {
-  return parseGameView(await request("/api/puzzle/today", { headers: { Authorization: `Bearer ${accessToken}` } }));
-}
+/** Everything the screens ask of the server, with the caller's access token already applied. */
+export type Backend = {
+  today: () => Promise<GameView>;
+  submitAttempt: (puzzleNumber: number, letters: readonly string[]) => Promise<GameView>;
+  stats: () => Promise<Stats>;
+  /** Creates a match with the caller as its host. */
+  createMatch: () => Promise<MatchView>;
+  /** Joins a match by code. Joining a match you are already in just returns it. */
+  joinMatch: (code: string) => Promise<MatchView>;
+  startMatch: (code: string) => Promise<MatchView>;
+  matchView: (code: string) => Promise<MatchView>;
+  submitMatchAttempt: (code: string, letters: readonly string[]) => Promise<MatchView>;
+};
 
-export async function submitAttempt(accessToken: string, puzzleNumber: number, letters: readonly string[]): Promise<GameView> {
-  return parseGameView(
-    await request("/api/puzzle/today/attempts", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ puzzleNumber, letters }),
-    }),
-  );
-}
-
-export async function fetchStats(accessToken: string): Promise<Stats> {
-  return parseStats(await request("/api/stats", { headers: { Authorization: `Bearer ${accessToken}` } }));
-}
+/** The backend before login. The screens that show then never call it. */
+export const loggedOut: Backend = (() => {
+  const refuse = (): Promise<never> => Promise.reject(new ApiError(401, "NOT_LOGGED_IN", "Nem vagy bejelentkezve."));
+  return {
+    today: refuse,
+    submitAttempt: refuse,
+    stats: refuse,
+    createMatch: refuse,
+    joinMatch: refuse,
+    startMatch: refuse,
+    matchView: refuse,
+    submitMatchAttempt: refuse,
+  };
+})();
 
 function matchPath(code: string, rest = ""): string {
   return `/api/matches/${encodeURIComponent(code)}${rest}`;
 }
 
-function authorized(accessToken: string, method = "GET", body?: unknown): RequestInit {
-  const headers: Record<string, string> = { Authorization: `Bearer ${accessToken}` };
-  if (body === undefined) return { method, headers };
-  return { method, headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(body) };
-}
-
-/** Creates a match with the caller as its host. */
-export async function createMatch(accessToken: string): Promise<MatchView> {
-  return parseMatchView(await request("/api/matches", authorized(accessToken, "POST")));
-}
-
-/** Joins a match by code. Joining a match you are already in just returns it. */
-export async function joinMatch(accessToken: string, code: string): Promise<MatchView> {
-  return parseMatchView(await request(matchPath(code, "/players"), authorized(accessToken, "POST")));
-}
-
-export async function startMatch(accessToken: string, code: string): Promise<MatchView> {
-  return parseMatchView(await request(matchPath(code, "/start"), authorized(accessToken, "POST")));
-}
-
-export async function fetchMatch(accessToken: string, code: string): Promise<MatchView> {
-  return parseMatchView(await request(matchPath(code), authorized(accessToken)));
-}
-
-export async function submitMatchAttempt(accessToken: string, code: string, letters: readonly string[]): Promise<MatchView> {
-  return parseMatchView(await request(matchPath(code, "/attempts"), authorized(accessToken, "POST", { letters })));
+export function httpBackend(accessToken: string): Backend {
+  const authorization = { Authorization: `Bearer ${accessToken}` };
+  const get = (path: string) => request(path, { headers: authorization });
+  const post = (path: string, body?: unknown) =>
+    request(path, {
+      method: "POST",
+      headers: body === undefined ? authorization : { ...authorization, "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  return {
+    today: async () => parseGameView(await get("/api/puzzle/today")),
+    submitAttempt: async (puzzleNumber, letters) => parseGameView(await post("/api/puzzle/today/attempts", { puzzleNumber, letters })),
+    stats: async () => parseStats(await get("/api/stats")),
+    createMatch: async () => parseMatchView(await post("/api/matches")),
+    joinMatch: async (code) => parseMatchView(await post(matchPath(code, "/players"))),
+    startMatch: async (code) => parseMatchView(await post(matchPath(code, "/start"))),
+    matchView: async (code) => parseMatchView(await get(matchPath(code))),
+    submitMatchAttempt: async (code, letters) => parseMatchView(await post(matchPath(code, "/attempts"), { letters })),
+  };
 }

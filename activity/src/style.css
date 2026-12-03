@@ -292,6 +292,30 @@ h1 {
 .primary:hover:not(:disabled) { filter: brightness(1.1); }
 .primary:disabled { opacity: 0.55; cursor: default; }
 
+.secondary { background: #2c3631; }
+
+.home { display: grid; gap: 0.8rem; width: min(100%, 20rem); margin: 0 auto; padding-top: 1.5rem; justify-items: stretch; }
+.home-button { padding-block: 1rem; font-size: 1.05rem; }
+.home-divider { margin: 0.6rem 0 0; color: var(--muted); font-size: 0.85rem; }
+.join { display: flex; gap: 0.5rem; }
+.code-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.6rem;
+  border: 2px solid var(--tile-border);
+  border-radius: 0.4rem;
+  background: #1f2724;
+  color: var(--text);
+  font: inherit;
+  font-size: 1.2rem;
+  font-weight: 800;
+  letter-spacing: 0.25em;
+  text-align: center;
+  text-transform: uppercase;
+}
+.code-input::placeholder { color: var(--muted); font-weight: 600; opacity: 0.6; }
+.code-input:focus { border-color: var(--tile-filled-border); outline: none; }
+
 .form-error { min-height: 1.4em; margin: 0.4rem 0 0; color: #ff8a80; font-size: 0.9rem; line-height: 1.4; }
 
 /* The match countdown next to the title. Hidden while it has no text. */

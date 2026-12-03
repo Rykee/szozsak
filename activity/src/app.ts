@@ -1,0 +1,87 @@
+import type { Backend } from "./api";
+import { startDaily } from "./daily";
+import type { GameView } from "./game";
+import { renderHeader, soundButton, statsButton } from "./header";
+import { renderHome } from "./home";
+import type { MatchView } from "./match";
+import { startMatch } from "./match-screen";
+
+export type Screen =
+  | { kind: "loading" }
+  | { kind: "outside-discord" }
+  | { kind: "error"; message: string }
+  | { kind: "home" }
+  | { kind: "daily"; game: GameView }
+  | { kind: "match"; view: MatchView };
+
+/** Draws screens into app. Showing a screen first stops everything the previous one started. */
+export function createApp(app: HTMLElement, backend: Backend): (screen: Screen) => void {
+  let leaving = new AbortController();
+
+  function render(screen: Screen): void {
+    leaving.abort();
+    leaving = new AbortController();
+    const { signal } = leaving;
+    const home = (): void => render({ kind: "home" });
+    const header = renderHeader(
+      screen.kind === "daily" ? { puzzleNumber: screen.game.puzzleNumber, onHome: home } : screen.kind === "match" ? { onHome: home } : {},
+    );
+    const body = document.createElement("section");
+    body.className = "screen";
+    switch (screen.kind) {
+      case "loading":
+        body.textContent = "Betöltés…";
+        break;
+      case "outside-discord":
+        body.innerHTML = `<p>A Szózsák egy Discord-játék. Indítsd el egy Discord-szerveren az alkalmazások közül.</p>
+        <p class="links"><a href="/api/legal/terms">Felhasználási feltételek</a> · <a href="/api/legal/privacy">Adatkezelési tájékoztató</a></p>`;
+        break;
+      case "error":
+        body.classList.add("screen--error");
+        body.textContent = screen.message;
+        break;
+      case "home":
+        renderHome(body, {
+          daily: async () => render({ kind: "daily", game: await backend.today() }),
+          createMatch: async () => render({ kind: "match", view: await backend.createMatch() }),
+          joinMatch: async (code) => render({ kind: "match", view: await backend.joinMatch(code) }),
+        });
+        header.actions.append(soundButton());
+        break;
+      case "daily": {
+        const controls = startDaily(
+          body,
+          screen.game,
+          { submit: backend.submitAttempt, reload: backend.today, stats: backend.stats },
+          signal,
+        );
+        header.actions.append(soundButton(), statsButton(controls.showResults));
+        break;
+      }
+      case "match": {
+        const { code } = screen.view;
+        startMatch(
+          body,
+          header.clock,
+          screen.view,
+          {
+            fetch: () => backend.matchView(code),
+            start: () => backend.startMatch(code),
+            submit: (letters) => backend.submitMatchAttempt(code, letters),
+          },
+          home,
+          signal,
+        );
+        header.actions.append(soundButton());
+        break;
+      }
+      default: {
+        const _exhaustive: never = screen;
+        return _exhaustive;
+      }
+    }
+    app.replaceChildren(header.element, body);
+  }
+
+  return render;
+}
