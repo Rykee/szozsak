@@ -42,4 +42,7 @@ dependencies {
 
 tasks.withType<Test> {
 	useJUnitPlatform()
+	val testVectors = rootDir.resolve("../shared/test-vectors.json")
+	inputs.file(testVectors)
+	systemProperty("szozsak.testVectors", testVectors.absolutePath)
 }

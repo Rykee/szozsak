@@ -1,0 +1,31 @@
+{
+  "tokenize": [
+    { "input": "szoba", "letters": ["sz", "o", "b", "a"] },
+    { "input": "asszony", "letters": ["a", "sz", "sz", "o", "ny"] },
+    { "input": "hosszú", "letters": ["h", "o", "sz", "sz", "ú"] },
+    { "input": "meggy", "letters": ["m", "e", "gy", "gy"] },
+    { "input": "bridzs", "letters": ["b", "r", "i", "dzs"] },
+    { "input": "madzag", "letters": ["m", "a", "dz", "a", "g"] },
+    { "input": "eddzük", "letters": ["e", "dz", "dz", "ü", "k"] },
+    { "input": "briddzsel", "letters": ["b", "r", "i", "dzs", "dzs", "e", "l"] },
+    { "input": "Lõcs", "letters": ["l", "ő", "cs"] },
+    { "input": "TÛZ", "letters": ["t", "ű", "z"] },
+    { "input": "  Torna ", "letters": ["t", "o", "r", "n", "a"] },
+    { "input": "pácsó", "letters": ["p", "á", "cs", "ó"] },
+    { "input": "pác|só", "letters": ["p", "á", "c", "s", "ó"] },
+    { "input": "házsor", "letters": ["h", "á", "zs", "o", "r"] },
+    { "input": "ház|sor", "letters": ["h", "á", "z", "s", "o", "r"] },
+    { "input": "vad|zab", "letters": ["v", "a", "d", "z", "a", "b"] },
+    { "input": "a\u0301lom", "letters": ["á", "l", "o", "m"] }
+  ],
+  "tokenizeInvalid": ["", "   ", "|", "abc1", "kó-la", "ab c", "straße"],
+  "score": [
+    { "answer": "darab", "guess": "harap", "marks": ["GREY", "GREEN", "GREEN", "GREEN", "GREY"] },
+    { "answer": "torna", "guess": "aorta", "marks": ["GREY", "GREEN", "GREEN", "YELLOW", "GREEN"] },
+    { "answer": "torna", "guess": "kapta", "marks": ["GREY", "GREY", "GREY", "YELLOW", "GREEN"] },
+    { "answer": "darab", "guess": "alapa", "marks": ["YELLOW", "GREY", "YELLOW", "GREY", "GREY"] },
+    { "answer": "kosár", "guess": "hosszú", "marks": ["GREY", "GREEN", "GREY", "GREY", "GREY"] },
+    { "answer": "asszony", "guess": "asszony", "marks": ["GREEN", "GREEN", "GREEN", "GREEN", "GREEN"] },
+    { "answer": "asszony", "guess": "szaszon", "marks": ["YELLOW", "YELLOW", "GREEN", "GREEN", "GREY"] }
+  ]
+}

@@ -190,7 +190,7 @@ Every live check runs against the real running service in its own worktree, with
 
 ### PR1: Domain core (pure Java)
 - [ ] Depends on: PR0.
-- [ ] Files: `backend/src/main/java/.../domain/{Letter,Word,Mark,Feedback,Tokenizer,Scorer,Game,Attempt,Status}.java`, `shared/test-vectors.json`, `backend/src/test/java/.../domain/**`.
+- [ ] Files: `backend/src/main/java/.../domain/{Letter,Word,Mark,Feedback,Tokenizer,Scorer,Game,Attempt,GameStatus,InvalidWordException,GameOverException}.java`, `shared/test-vectors.json`, `backend/src/test/java/.../domain/**`.
 - [ ] Change: the tokenizer, scorer, and game state from the domain model section, with no Spring imports.
 - [ ] Result: the code can tokenize and score any word pair.
 - [ ] Unit: a parameterized test reads `shared/test-vectors.json`. It holds every row of the two prototype tables, plus `szoba` with 4 letters, `asszony` as `a sz sz o ny`, `bridzs` with 4 letters, `eddzük` as `e dz dz ü k`, and `Lõcs` as `l ő cs`. A property test runs random 5-letter pairs and checks that `score(w, w)` is all GREEN, that the GREEN plus YELLOW count of a letter never exceeds its count in the answer, and that GREEN positions match exactly. The game test checks WON on all GREEN, LOST after the sixth non-winning attempt, and that a seventh attempt throws.
