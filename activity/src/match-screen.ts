@@ -6,10 +6,11 @@ import { renderFocusedBoard } from "./focus-view";
 import type { Board } from "./game";
 import { renderLobby } from "./lobby";
 import type { FinishedView, LobbyView, MatchStatus, MatchView, PlayingView } from "./match";
-import { boardShape, type Focus, formatCountdown, isWinner, OVERVIEW, remainingNow, seesAll, shownBoard, spectatorsLine, stageKey } from "./match-logic";
+import { boardShape, type Focus, formatCountdown, freshReactions, isWinner, OVERVIEW, remainingNow, seesAll, shownBoard, spectatorsLine, stageKey } from "./match-logic";
 import { renderOpponents } from "./opponents";
 import { InvalidResponse } from "./parse";
 import { startPlay } from "./play";
+import { createFloats, renderReactionBar } from "./reactions";
 import { sleep } from "./sleep";
 import { sound } from "./sound";
 
@@ -17,6 +18,7 @@ export type MatchServices = {
   fetch: () => Promise<MatchView>;
   start: () => Promise<MatchView>;
   submit: (letters: readonly string[]) => Promise<MatchView>;
+  react: (emoji: string) => Promise<MatchView>;
 };
 
 export type MatchHooks = {
@@ -66,8 +68,12 @@ export function startMatch(root: HTMLElement, clock: HTMLElement, initial: Match
   let parts: PlayingParts | null = null;
   // What the current stage started, such as the keyboard listener of your board. Ends when the stage changes.
   let stageEnd = new AbortController();
+  // The largest reaction id shown so far. What the first view already holds counts as shown.
+  let lastReaction = freshReactions(initial.reactions, null).lastSeen;
   const stage = el("div", "match-stage");
-  root.replaceChildren(stage);
+  const bar = renderReactionBar((emoji) => void sendReaction(emoji), signal);
+  const floats = createFloats(signal);
+  root.replaceChildren(stage, bar.element, floats.element);
   const { invite } = hooks;
   const onInvite = invite === null ? null : () => void invite().catch(() => undefined);
 
@@ -242,8 +248,24 @@ export function startMatch(root: HTMLElement, clock: HTMLElement, initial: Match
     }
   }
 
+  async function sendReaction(emoji: string): Promise<void> {
+    try {
+      apply(await services.react(emoji));
+    } catch (error) {
+      if (!(error instanceof ApiError)) return;
+      if (error.code === "TOO_MANY_REACTIONS") bar.hint(error.message);
+      else if (error.code === "MATCH_NOT_FOUND" || error.code === "NOT_IN_MATCH") leave(error.message);
+      // Anything else is not worth interrupting the game for. The next tap tries again.
+    }
+  }
+
   function apply(next: MatchView): void {
-    if (signal.aborted || ORDER[next.status] < ORDER[view.status]) return;
+    if (signal.aborted) return;
+    // Reactions do not depend on the stage, so a response that is too old for the stage still carries new ones.
+    const reactions = freshReactions(next.reactions, lastReaction);
+    lastReaction = reactions.lastSeen;
+    floats.show(reactions.fresh);
+    if (ORDER[next.status] < ORDER[view.status]) return;
     if (next.status === "FINISHED" && finishing) {
       deferred = next;
       return;

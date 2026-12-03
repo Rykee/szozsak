@@ -357,7 +357,7 @@ h1 {
 .badge--you { color: var(--green); }
 
 /* A running match: the opponents' progress above the board on a narrow screen, beside it on a wide one. */
-.match-play { --extra-chrome: 5rem; }
+.match-play { --extra-chrome: 7.8rem; }
 .match-side { min-width: 0; }
 .opponents { display: flex; gap: 0.5rem; padding: 0.1rem 0.1rem 0.4rem; overflow-x: auto; justify-content: safe center; scrollbar-width: thin; }
 .opponent { display: grid; grid-template-columns: minmax(0, 1fr); flex: none; gap: 0.2rem; justify-items: center; width: 3.6rem; }
@@ -374,14 +374,14 @@ h1 {
 .mini-cell--grey { border-color: var(--grey); background: var(--grey); }
 
 @media (max-height: 700px) {
-  .match-play { --extra-chrome: 4.3rem; }
+  .match-play { --extra-chrome: 7.1rem; }
   .mini { grid-template-columns: repeat(var(--columns), 0.4rem); gap: 0.1rem; }
   .mini-cell { width: 0.4rem; height: 0.4rem; }
 }
 
 @media (min-width: 46rem) {
   main:has(.match-play) { max-width: 50rem; }
-  .match-play { --extra-chrome: 0rem; display: grid; grid-template-columns: 12rem minmax(0, 30rem); gap: 1.5rem; justify-content: center; align-items: start; }
+  .match-play { --extra-chrome: 2.8rem; display: grid; grid-template-columns: 12rem minmax(0, 30rem); gap: 1.5rem; justify-content: center; align-items: start; }
   .opponents { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); justify-items: center; gap: 0.7rem 0.4rem; max-height: calc(100dvh - 8rem); padding-top: 0.5rem; overflow-x: hidden; overflow-y: auto; }
   .opponent { width: 100%; padding: 0.5rem 0.3rem; border-radius: 0.5rem; background: #1f2724; gap: 0.35rem; }
   .opponent-name { font-size: 0.8rem; }
@@ -434,3 +434,37 @@ h1 {
 .spectators:empty { display: none; }
 .spectator-note { margin: 0.8rem 0 0; color: var(--muted); font-weight: 600; }
 .lobby-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center; }
+
+/* Emoji reactions: a row of buttons under the screen, and the layer they float up in. */
+.reaction-bar { position: relative; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 0.25rem; width: min(100%, 22rem); margin: 0.6rem auto 0; }
+.reaction-button {
+  height: 2.2rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.5rem;
+  background: #1f2724;
+  font: inherit;
+  font-size: clamp(1rem, 5.2vw, 1.2rem);
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.reaction-button:hover:not(:disabled) { background: #2c3631; }
+.reaction-button:active:not(:disabled) { transform: scale(1.12); }
+.reaction-button:disabled { opacity: 0.55; cursor: default; }
+.reaction-hint { position: absolute; bottom: 100%; left: 0; right: 0; margin: 0 0 0.15rem; color: var(--muted); font-size: 0.75rem; text-align: center; }
+.reaction-hint:empty { display: none; }
+.floats { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 15; }
+.float { position: absolute; bottom: 4.5rem; display: grid; justify-items: center; gap: 0.1rem; animation: float-up 2.2s ease-out forwards; }
+.float-emoji { font-size: 2.2rem; line-height: 1; }
+.float-name { max-width: 7rem; padding: 0.05rem 0.45rem; overflow: hidden; border-radius: 1rem; background: rgb(0 0 0 / 0.55); font-size: 0.72rem; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes float-up {
+  0% { opacity: 0; transform: translateY(0) scale(0.6); }
+  12% { opacity: 1; transform: translateY(-1.2rem) scale(1); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-13rem) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .float { animation-name: float-fade; }
+  @keyframes float-fade { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+}

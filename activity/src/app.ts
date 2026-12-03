@@ -75,6 +75,7 @@ export function createApp(app: HTMLElement, backend: Backend, discord: DiscordCo
             fetch: () => backend.matchView(code),
             start: () => backend.startMatch(code),
             submit: (letters) => backend.submitMatchAttempt(code, letters),
+            react: (emoji) => backend.react(code, emoji),
           },
           { onHome: home, invite: discord.invite },
           signal,
