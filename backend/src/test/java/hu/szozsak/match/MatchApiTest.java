@@ -104,7 +104,7 @@ class MatchApiTest {
 				 "timeLimitSeconds": 600, "remainingMs": null, "you": null,
 				 "players": [{"name": "Player 1", "you": true, "host": true, "status": "IN_PROGRESS", "marks": [],
 				              "letters": [], "attempts": 0, "solvedInMs": null, "place": null}],
-				 "spectators": [], "answer": null, "reactions": []}
+				 "spectators": [], "answer": null, "reactions": [], "rematch": null}
 				""".formatted(code(created)));
 		assertThat(code(created)).matches("[A-HJKMNP-Z2-9]{5}");
 	}
@@ -244,6 +244,147 @@ class MatchApiTest {
 		post(3, "/api/matches/" + code + "/players");
 		assertThat(react(3, code, "😱")).hasStatusOk();
 		assertThat(read(get(1, code), "$.reactions[0].name")).isEqualTo("Player 3");
+	}
+
+	@Test
+	void aRematchNeedsAFinishedMatch() {
+		String code = code(post(1, "/api/matches"));
+		assertError(post(1, "/api/matches/" + code + "/rematch"), 409, "MATCH_NOT_FINISHED", "A játék még tart.");
+		post(1, "/api/matches/" + code + "/start");
+		assertError(post(1, "/api/matches/" + code + "/rematch"), 409, "MATCH_NOT_FINISHED", "A játék még tart.");
+		assertThat(jdbc.sql("select count(*) from match").query(Integer.class).single()).isEqualTo(1);
+	}
+
+	@Test
+	void onlyMembersStartARematch() {
+		String code = finishedMatch(1, 2);
+		assertError(post(3, "/api/matches/" + code + "/rematch"), 403, "NOT_IN_MATCH", "Nem vagy tagja ennek a játéknak.");
+		assertError(post(1, "/api/matches/ABCDE/rematch"), 404, "MATCH_NOT_FOUND", "Nincs ilyen játék.");
+		assertThat(jdbc.sql("select count(*) from match").query(Integer.class).single()).isEqualTo(1);
+	}
+
+	@Test
+	void theFirstToAskHostsTheFollowUpLobby() {
+		String code = finishedMatch(1, 2);
+		MvcTestResult next = post(2, "/api/matches/" + code + "/rematch");
+		assertThat(next).hasStatusOk();
+		assertThat(read(next, "$.code")).isNotEqualTo(code);
+		assertThat(read(next, "$.status")).isEqualTo("LOBBY");
+		assertThat(read(next, "$.role")).isEqualTo("PLAYER");
+		assertThat(read(next, "$.youAreHost")).isEqualTo(true);
+		assertThat(read(next, "$.players[*].name")).isEqualTo(List.of("Player 2"));
+		assertThat(read(next, "$.rematch")).isNull();
+
+		String nextCode = code(next);
+		for (int member : List.of(1, 2)) {
+			assertThat(read(get(member, code), "$.rematch")).isEqualTo(Map.of("code", nextCode, "hostName", "Player 2"));
+		}
+		assertThat(get(1, nextCode)).hasStatus(403);
+	}
+
+	@Test
+	void aSecondPresserJoinsTheExistingFollowUp() {
+		String code = finishedMatch(1, 2);
+		String nextCode = code(post(2, "/api/matches/" + code + "/rematch"));
+		CLOCK.advance(Duration.ofSeconds(1));
+		MvcTestResult joined = post(1, "/api/matches/" + code + "/rematch");
+		assertThat(read(joined, "$.code")).isEqualTo(nextCode);
+		assertThat(read(joined, "$.youAreHost")).isEqualTo(false);
+		assertThat(read(joined, "$.players[*].name")).isEqualTo(List.of("Player 2", "Player 1"));
+		assertThat(read(post(1, "/api/matches/" + code + "/rematch"), "$.players.length()")).isEqualTo(2);
+		assertThat(jdbc.sql("select count(*) from match where rematch_of is not null").query(Integer.class).single()).isEqualTo(1);
+	}
+
+	@Test
+	void aSpectatorCanStartTheRematch() {
+		String code = finishedMatch(1, 2);
+		post(3, "/api/matches/" + code + "/players");
+		MvcTestResult next = post(3, "/api/matches/" + code + "/rematch");
+		assertThat(read(next, "$.youAreHost")).isEqualTo(true);
+		assertThat(read(next, "$.role")).isEqualTo("PLAYER");
+		assertThat(read(get(1, code), "$.rematch.hostName")).isEqualTo("Player 3");
+	}
+
+	@Test
+	void membersPressingAtOnceEndUpInOneFollowUp() throws Exception {
+		String code = finishedMatch(1, 2);
+		post(3, "/api/matches/" + code + "/players");
+		int[] members = {1, 2, 3};
+		CountDownLatch start = new CountDownLatch(1);
+		ExecutorService pool = Executors.newFixedThreadPool(members.length);
+		List<Future<String>> results = new ArrayList<>();
+		for (int member : members) {
+			DiscordUser user = user(member);
+			results.add(pool.submit(() -> {
+				start.await();
+				return matches.rematch(user, code).match().code().value();
+			}));
+		}
+		start.countDown();
+		List<String> codes = new ArrayList<>();
+		for (Future<String> result : results) {
+			codes.add(result.get());
+		}
+		pool.shutdown();
+		assertThat(codes).hasSize(3).containsOnly(codes.getFirst());
+		assertThat(jdbc.sql("select count(*) from match where rematch_of is not null").query(Integer.class).single()).isEqualTo(1);
+		assertThat(jdbc.sql("select count(*) from match_player p join match m on m.id = p.match_id where m.rematch_of is not null")
+				.query(Integer.class).single()).isEqualTo(3);
+	}
+
+	@Test
+	void theDatabaseAllowsOnlyOneFollowUp() {
+		String code = finishedMatch(1, 2);
+		post(1, "/api/matches/" + code + "/rematch");
+		long old = jdbc.sql("select id from match where code = :code").param("code", code).query(Long.class).single();
+		org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.sql("""
+				insert into match (code, word_id, host_id, created_at, rematch_of)
+				select 'ZZZZZ', word_id, host_id, created_at, :old from match where id = :old
+				""").param("old", old).update()).isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
+	}
+
+	@Test
+	void joiningAFollowUpThatHasStartedMakesYouASpectator() {
+		String code = finishedMatch(1, 2);
+		String nextCode = code(post(1, "/api/matches/" + code + "/rematch"));
+		post(1, "/api/matches/" + nextCode + "/start");
+		MvcTestResult late = post(2, "/api/matches/" + code + "/rematch");
+		assertThat(read(late, "$.code")).isEqualTo(nextCode);
+		assertThat(read(late, "$.role")).isEqualTo("SPECTATOR");
+		assertThat(read(late, "$.status")).isEqualTo("PLAYING");
+	}
+
+	@Test
+	void theFollowUpHasTheNormalPlayerLimit() {
+		String code = finishedMatch(1, 2, 3);
+		post(4, "/api/matches/" + code + "/players");
+		String nextCode = code(post(1, "/api/matches/" + code + "/rematch"));
+		assertThat(post(2, "/api/matches/" + code + "/rematch")).hasStatusOk();
+		assertThat(post(3, "/api/matches/" + code + "/rematch")).hasStatusOk();
+		assertError(post(4, "/api/matches/" + code + "/rematch"), 409, "MATCH_FULL", "Ez a játék megtelt.");
+		assertThat(read(get(1, nextCode), "$.players.length()")).isEqualTo(3);
+	}
+
+	@Test
+	void theFollowUpStaysInTheSameInstance() {
+		String code = code(createIn(1, "instance-a"));
+		post(1, "/api/matches/" + code + "/start");
+		attempt(1, code, "t", "o", "r", "n", "a");
+		String nextCode = code(post(1, "/api/matches/" + code + "/rematch"));
+		assertThat(read(instanceList("instance-a"), "$[*].code")).isEqualTo(List.of(nextCode));
+		assertThat(jdbc.sql("select discord_instance_id from match where code = :code").param("code", nextCode)
+				.query(String.class).single()).isEqualTo("instance-a");
+	}
+
+	@Test
+	void theFollowUpCanBePlayedAndHasItsOwnAnswerAndRematch() {
+		String code = finishedMatch(1, 2);
+		String nextCode = code(post(1, "/api/matches/" + code + "/rematch"));
+		post(2, "/api/matches/" + nextCode + "/players");
+		post(1, "/api/matches/" + nextCode + "/start");
+		assertThat(attempt(1, nextCode, "t", "o", "r", "n", "a")).hasStatusOk();
+		assertThat(read(get(2, nextCode), "$.rematch")).isNull();
+		assertError(post(1, "/api/matches/" + nextCode + "/rematch"), 409, "MATCH_NOT_FINISHED", "A játék még tart.");
 	}
 
 	@Test
@@ -568,7 +709,7 @@ class MatchApiTest {
 				   "attempts": 0, "solvedInMs": null, "place": null},
 				  {"name": "Player 2", "you": false, "host": false, "status": "IN_PROGRESS", "marks": [], "letters": null,
 				   "attempts": 0, "solvedInMs": null, "place": null}],
-				 "spectators": [], "answer": null, "reactions": []}
+				 "spectators": [], "answer": null, "reactions": [], "rematch": null}
 				""".formatted(code));
 
 		CLOCK.advance(Duration.ofSeconds(10));
@@ -752,6 +893,17 @@ class MatchApiTest {
 		}
 		CLOCK.advance(Duration.ofSeconds(1));
 		assertThat(post(host, "/api/matches/" + code + "/start")).hasStatusOk();
+		return code;
+	}
+
+	/** A started match in which everyone solves the word at once, so it is finished. */
+	private String finishedMatch(int host, int... others) {
+		String code = startedMatch(host, others);
+		attempt(host, code, "t", "o", "r", "n", "a");
+		for (int other : others) {
+			attempt(other, code, "t", "o", "r", "n", "a");
+		}
+		assertThat(read(get(host, code), "$.status")).isEqualTo("FINISHED");
 		return code;
 	}
 

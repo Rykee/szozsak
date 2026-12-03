@@ -14,6 +14,7 @@ public final class MatchRejectedException extends RuntimeException {
 		INVALID_REACTION(HttpStatus.UNPROCESSABLE_CONTENT, "Ilyen reakció nincs."),
 		TOO_MANY_REACTIONS(HttpStatus.TOO_MANY_REQUESTS, "Lassíts egy kicsit!"),
 		MATCH_NOT_STARTED(HttpStatus.CONFLICT, "A játék még nem kezdődött el."),
+		MATCH_NOT_FINISHED(HttpStatus.CONFLICT, "A játék még tart."),
 		MATCH_OVER(HttpStatus.CONFLICT, "Vége a játéknak.");
 
 		private final HttpStatus status;
