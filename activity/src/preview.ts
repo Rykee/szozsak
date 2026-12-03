@@ -7,7 +7,8 @@ import { ApiError } from "./api";
 import type { GameView, Mark } from "./game";
 import { startPlay } from "./play";
 
-const answer = ["t", "o", "r", "n", "a"];
+// ?answer=a|sz|t|a|l picks the answer; the default is torna.
+const answer = (new URLSearchParams(window.location.search).get("answer") ?? "t|o|r|n|a").split("|");
 
 function score(guess: readonly string[]): Mark[] {
   const marks: Mark[] = guess.map((letter, i) => (letter === answer[i] ? "GREEN" : "GREY"));
@@ -38,7 +39,7 @@ if (app !== null) {
       const attempts = [...game.attempts, { letters: [...letters], marks }];
       const won = marks.every((mark) => mark === "GREEN");
       const status = won ? "WON" : attempts.length === 6 ? "LOST" : "IN_PROGRESS";
-      game = { ...game, attempts, status, attemptsLeft: status === "IN_PROGRESS" ? 6 - attempts.length : 0, answer: status === "IN_PROGRESS" ? null : { word: "torna", letters: answer } };
+      game = { ...game, attempts, status, attemptsLeft: status === "IN_PROGRESS" ? 6 - attempts.length : 0, answer: status === "IN_PROGRESS" ? null : { word: answer.join(""), letters: answer } };
       return game;
     },
     reload: async () => game,

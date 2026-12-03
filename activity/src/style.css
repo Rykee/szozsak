@@ -73,6 +73,7 @@ h1 {
   place-items: center;
   border: 2px solid var(--tile-border);
   border-radius: 0.3rem;
+  position: relative;
   min-width: 0;
   overflow: hidden;
   font-size: 11cqi;
@@ -87,6 +88,22 @@ h1 {
 .tile--green { background: var(--green); border-color: var(--green); }
 .tile--yellow { background: var(--yellow); border-color: var(--yellow); }
 .tile--grey { background: var(--grey); border-color: var(--grey); }
+
+/* A doubled digraph (sz, sz) written as one "ssz" tile across two columns. */
+.tile--double { grid-column: span 2; aspect-ratio: auto; font-size: 8cqi; }
+.tile--split {
+  background: linear-gradient(90deg, var(--mark-a) 50%, var(--mark-b) 50%);
+  /* No border: a transparent one would show the gradient repeating at the edges. */
+  border-width: 0;
+}
+.tile-count {
+  position: absolute;
+  top: 0.15em;
+  right: 0.35em;
+  font-size: 0.45em;
+  font-weight: 700;
+  opacity: 0.85;
+}
 
 .status { margin-top: 1rem; color: var(--muted); font-weight: 600; }
 
@@ -113,15 +130,16 @@ h1 {
   animation-delay: calc(var(--i) * 300ms);
 }
 
-.tile--reveal.tile--green { --mark: var(--green); }
-.tile--reveal.tile--yellow { --mark: var(--yellow); }
-.tile--reveal.tile--grey { --mark: var(--grey); }
+.tile--reveal.tile--green { --mark: var(--green); --mark-border: var(--green); }
+.tile--reveal.tile--yellow { --mark: var(--yellow); --mark-border: var(--yellow); }
+.tile--reveal.tile--grey { --mark: var(--grey); --mark-border: var(--grey); }
+.tile--reveal.tile--split { --mark: linear-gradient(90deg, var(--mark-a) 50%, var(--mark-b) 50%); --mark-border: transparent; }
 
 @keyframes flip {
   0% { transform: rotateX(0); background: transparent; border-color: var(--tile-filled-border); }
   49% { transform: rotateX(90deg); background: transparent; border-color: var(--tile-filled-border); }
-  50% { transform: rotateX(90deg); background: var(--mark); border-color: var(--mark); }
-  100% { transform: rotateX(0); background: var(--mark); border-color: var(--mark); }
+  50% { transform: rotateX(90deg); background: var(--mark); border-color: var(--mark-border); }
+  100% { transform: rotateX(0); background: var(--mark); border-color: var(--mark-border); }
 }
 
 .row--shake { animation: shake 400ms; }
