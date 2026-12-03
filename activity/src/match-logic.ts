@@ -138,7 +138,7 @@ export type Shown =
   /** The ranking, on the results screen. */
   | { kind: "ranking" }
   /** Another player's finished-or-running board, read only. */
-  | { kind: "player"; player: Player; board: Board }
+  | { kind: "player"; key: string; player: Player; board: Board }
   /** Nothing to show yet. */
   | { kind: "empty" };
 
@@ -172,7 +172,7 @@ function focusedPlayer(view: MatchView, key: string): Shown | null {
   const player = view.players[index];
   if (player === undefined) return null;
   const board = playerBoard(player, boardShape(view), view.answer);
-  return board === null ? null : { kind: "player", player, board };
+  return board === null ? null : { kind: "player", key, player, board };
 }
 
 /**

@@ -1,7 +1,7 @@
 import type { Backend } from "./api";
 import { startDaily } from "./daily";
 import type { GameView } from "./game";
-import { renderHeader, soundButton, statsButton } from "./header";
+import { inviteButton, renderHeader, soundButton, statsButton } from "./header";
 import { renderHome } from "./home";
 import type { DiscordContext } from "./discord";
 import type { MatchView } from "./match";
@@ -76,9 +76,11 @@ export function createApp(app: HTMLElement, backend: Backend, discord: DiscordCo
             start: () => backend.startMatch(code),
             submit: (letters) => backend.submitMatchAttempt(code, letters),
           },
-          home,
+          { onHome: home, invite: discord.invite },
           signal,
         );
+        const { invite } = discord;
+        if (invite !== null) header.actions.append(inviteButton(() => void invite().catch(() => undefined)));
         header.actions.append(soundButton());
         break;
       }

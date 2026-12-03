@@ -402,3 +402,35 @@ h1 {
 .ranking-row--unsolved { color: var(--muted); }
 .ranking-place { font-weight: 800; }
 .ranking-name { overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Opening another player's board: from a card while the match runs, from a ranking row once it is over. */
+.opponent--opens { padding: 0.3rem 0.2rem; border: 0; border-radius: 0.5rem; background: #1f2724; color: inherit; font: inherit; cursor: pointer; touch-action: manipulation; }
+.opponent--opens:hover { background: #26302c; }
+.opponent--focused, .opponent--focused:hover { background: #26302c; box-shadow: inset 0 0 0 2px var(--green); }
+.ranking-row--opens { width: 100%; border: 0; color: inherit; font: inherit; cursor: pointer; touch-action: manipulation; }
+.ranking-row--opens:hover { background: #26302c; }
+.finished-hint { margin: 0; color: var(--muted); font-size: 0.8rem; }
+.finished-spectators { margin: 0; color: var(--muted); font-size: 0.8rem; }
+.finished--board { gap: 0.4rem; }
+
+.focus-view { width: min(100%, 21rem); margin: 0 auto; }
+.focus-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; height: 2.4rem; margin-bottom: 0.4rem; }
+.focus-title { min-width: 0; overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.focus-back {
+  flex: none;
+  padding: 0.3rem 0.65rem;
+  border: 1px solid var(--tile-filled-border);
+  border-radius: 0.4rem;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.focus-back:hover { background: #26302c; }
+.spectators { margin: 0; color: var(--muted); font-size: 0.7rem; line-height: 1.3; }
+.spectators:empty { display: none; }
+.spectator-note { margin: 0.8rem 0 0; color: var(--muted); font-weight: 600; }
+.lobby-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center; }
