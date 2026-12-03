@@ -97,6 +97,13 @@ class MatchController {
 		return view(matches.start(user, code), user);
 	}
 
+	/** Declared by its own path, so "history" is never read as a match code. */
+	@GetMapping("/api/matches/history")
+	MatchListings.HistoryPage history(@AuthenticationPrincipal DiscordUser user,
+			@RequestParam(required = false) String before) {
+		return listings.history(user.id(), before);
+	}
+
 	@GetMapping("/api/matches/{code}")
 	MatchView get(@AuthenticationPrincipal DiscordUser user, @PathVariable String code) {
 		return view(matches.get(user, code), user);
