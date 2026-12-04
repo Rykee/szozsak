@@ -22,10 +22,16 @@ export type MatchServices = {
   /** Shows the others the row you are typing. `row` counts your attempts so far. */
   draft: (row: number, letters: readonly string[]) => Promise<void>;
   react: (emoji: string) => Promise<MatchView>;
-  /** Starts the follow-up of this finished match, or joins the one somebody started. Returns the follow-up. */
+  /** Starts the follow-up of this finished match as its host, or joins the one the host started. Returns the follow-up. */
   rematch: () => Promise<MatchView>;
   /** Joins another match by code. */
   join: (code: string) => Promise<MatchView>;
+  /** The host's lobby settings. */
+  configure: (timeLimitSeconds: number, maxAttempts: number) => Promise<MatchView>;
+  /** The host removes a player from the lobby. */
+  kick: (playerId: string) => Promise<MatchView>;
+  /** Tells the server you left this match's screen. */
+  leave: () => Promise<void>;
 };
 
 export type MatchHooks = {
@@ -43,6 +49,8 @@ const LOW_TIME_MS = 60_000;
 const AFTER_FINISH_MS = 900;
 const WAITING_NOTE = "Várakozás a többiekre…";
 const WATCHING_NOTE = "Nézőként figyeled a játékot";
+/** Errors after which this screen has nothing left to show. */
+const GONE = new Set(["MATCH_NOT_FOUND", "NOT_IN_MATCH", "KICKED"]);
 
 /** A match only moves forward, so a response that arrives late never takes the screen back. */
 const ORDER: Record<MatchStatus, number> = { LOBBY: 0, PLAYING: 1, FINISHED: 2 };
@@ -76,6 +84,9 @@ export function startMatch(root: HTMLElement, clock: HTMLElement, initial: Match
   let starting = false;
   let rematchBusy = false;
   let rematchError = "";
+  // You asked to play again before the host did: join the follow-up as soon as it appears.
+  let rematchWaiting = false;
+  let kickPending: string | null = null;
   // True from the guess that ends your game until its row has flipped, so the results never cut the reveal short.
   let finishing = false;
   let deferred: MatchView | null = null;
@@ -102,6 +113,8 @@ export function startMatch(root: HTMLElement, clock: HTMLElement, initial: Match
             () => undefined,
           );
   const sendDraft = createDraftSender(services.draft, signal);
+  // Leaving the screen, for home or for the next match, lets the server give up your seat or hand the host on.
+  signal.addEventListener("abort", () => void services.leave().catch(() => undefined), { once: true });
 
   function later(ms: number, action: () => void): void {
     window.setTimeout(() => {
@@ -122,13 +135,33 @@ export function startMatch(root: HTMLElement, clock: HTMLElement, initial: Match
     redraw();
   }
 
+  /** Runs one of the host's lobby actions and shows the lobby it returns, or why it failed. */
+  function hostAction(request: () => Promise<MatchView>): void {
+    lobbyError = "";
+    request().then(apply, (error: unknown) => {
+      if (error instanceof ApiError && GONE.has(error.code)) return leave(error.message);
+      lobbyError = error instanceof ApiError ? error.message : "Nem sikerült. Próbáld újra.";
+      if (!signal.aborted) redraw();
+    });
+  }
+
   function drawLobby(next: LobbyView): void {
     stage.replaceChildren(
       renderLobby(next, {
         starting,
         error: lobbyError,
         note: lobbyNote,
+        kickPending,
         onInvite,
+        onSettings: (timeLimitSeconds, maxAttempts) => hostAction(() => services.configure(timeLimitSeconds, maxAttempts)),
+        onKickAsk: (playerId) => {
+          kickPending = playerId;
+          redraw();
+        },
+        onKick: (playerId) => {
+          kickPending = null;
+          hostAction(() => services.kick(playerId));
+        },
         onStart: () => {
           starting = true;
           lobbyError = "";
@@ -240,7 +273,8 @@ export function startMatch(root: HTMLElement, clock: HTMLElement, initial: Match
       },
       (error: unknown) => {
         rematchBusy = false;
-        rematchError = error instanceof ApiError ? error.message : "Nem sikerült. Próbáld újra.";
+        if (error instanceof ApiError && error.code === "WAITING_FOR_HOST") rematchWaiting = true;
+        else rematchError = error instanceof ApiError ? error.message : "Nem sikerült. Próbáld újra.";
         if (!signal.aborted) redraw();
       },
     );
@@ -251,7 +285,7 @@ export function startMatch(root: HTMLElement, clock: HTMLElement, initial: Match
       renderResults(next, focus, {
         focus: setFocus,
         leave: { label: "Vissza a főoldalra", onClick: hooks.onHome },
-        rematch: { busy: rematchBusy, error: rematchError, create: () => enter(services.rematch), join: (code) => enter(() => services.join(code)) },
+        rematch: { busy: rematchBusy, waiting: rematchWaiting, error: rematchError, create: () => enter(services.rematch), join: (code) => enter(() => services.join(code)) },
       }),
     );
   }
@@ -308,7 +342,7 @@ export function startMatch(root: HTMLElement, clock: HTMLElement, initial: Match
     } catch (error) {
       if (!(error instanceof ApiError)) return;
       if (error.code === "TOO_MANY_REACTIONS") bar.hint(error.message);
-      else if (error.code === "MATCH_NOT_FOUND" || error.code === "NOT_IN_MATCH") leave(error.message);
+      else if (GONE.has(error.code)) leave(error.message);
       // Anything else is not worth interrupting the game for. The next tap tries again.
     }
   }
@@ -327,6 +361,12 @@ export function startMatch(root: HTMLElement, clock: HTMLElement, initial: Match
     const previous = view;
     view = next;
     receivedAt = performance.now();
+    if (next.status === "FINISHED" && next.rematch !== null && rematchWaiting && !rematchBusy) {
+      rematchWaiting = false;
+      const followUp = next.rematch.code;
+      enter(() => services.join(followUp));
+      return;
+    }
     drawClock();
     if (next.status !== previous.status) {
       focus = OVERVIEW;
@@ -347,7 +387,7 @@ export function startMatch(root: HTMLElement, clock: HTMLElement, initial: Match
       try {
         apply(await services.fetch());
       } catch (error) {
-        if (error instanceof ApiError && (error.code === "MATCH_NOT_FOUND" || error.code === "NOT_IN_MATCH")) {
+        if (error instanceof ApiError && GONE.has(error.code)) {
           leave(error.message);
           return;
         }

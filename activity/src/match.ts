@@ -3,6 +3,8 @@ import { bool, field, int, InvalidResponse, isRecord, list, nullable, oneOf, str
 
 /** A player in a match, as the viewer sees them: marks always, letters when the viewer sees all. */
 export type Player = {
+  /** The player's account id, which the host kicks by. */
+  id: string;
   name: string;
   you: boolean;
   host: boolean;
@@ -36,7 +38,9 @@ type MatchFields = {
   code: string;
   youAreHost: boolean;
   maxPlayers: number;
+  /** The host's settings: how long the match lasts and how many guesses each player has. */
   timeLimitSeconds: number;
+  maxAttempts: number;
   /** Join order while LOBBY or PLAYING, ranking order when FINISHED. */
   players: Player[];
   spectators: Spectator[];
@@ -85,6 +89,7 @@ function parsePlayer(value: unknown): Player {
   const draft = nullable(field(value, "draft"), (row) => strings(row, "draft"));
   if (draft !== null && draft.length !== typed) throw new InvalidResponse("draft and typed differ");
   return {
+    id: text(field(value, "id"), "id"),
     name: text(field(value, "name"), "name"),
     you: bool(field(value, "you"), "you"),
     host: bool(field(value, "host"), "host"),
@@ -128,6 +133,7 @@ export function parseMatchView(value: unknown): MatchView {
     youAreHost: bool(field(value, "youAreHost"), "youAreHost"),
     maxPlayers: int(field(value, "maxPlayers"), "maxPlayers"),
     timeLimitSeconds: int(field(value, "timeLimitSeconds"), "timeLimitSeconds"),
+    maxAttempts: int(field(value, "maxAttempts"), "maxAttempts"),
     players: list(field(value, "players"), "players").map(parsePlayer),
     spectators: list(field(value, "spectators"), "spectators").map(parseSpectator),
     reactions: list(field(value, "reactions"), "reactions").map(parseReaction),

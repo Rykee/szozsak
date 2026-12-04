@@ -47,14 +47,14 @@ export function score(guess: readonly string[], answer: readonly string[]): Mark
 /** The daily game shows the answer once you are done. A match keeps it back until you see all. */
 export type Reveal = "when-over" | "never" | "always";
 
-export function boardOf(attempts: Attempt[], answer: readonly string[], reveal: Reveal): Board {
+export function boardOf(attempts: Attempt[], answer: readonly string[], reveal: Reveal, maxAttempts = MAX_ATTEMPTS): Board {
   const won = attempts.some((attempt) => attempt.marks.every((mark) => mark === "GREEN"));
-  const status: GameStatus = won ? "WON" : attempts.length >= MAX_ATTEMPTS ? "LOST" : "IN_PROGRESS";
+  const status: GameStatus = won ? "WON" : attempts.length >= maxAttempts ? "LOST" : "IN_PROGRESS";
   return {
     wordLength: WORD_LENGTH,
-    maxAttempts: MAX_ATTEMPTS,
+    maxAttempts,
     status,
-    attemptsLeft: status === "IN_PROGRESS" ? MAX_ATTEMPTS - attempts.length : 0,
+    attemptsLeft: status === "IN_PROGRESS" ? maxAttempts - attempts.length : 0,
     attempts,
     answer: reveal === "always" || (reveal === "when-over" && status !== "IN_PROGRESS") ? { word: answer.join(""), letters: [...answer] } : null,
   };
@@ -98,12 +98,14 @@ export function botGuess(bot: Bot, seed: number, nth: number, answer: readonly s
 
 export type BotProgress = { attempts: Attempt[]; status: GameStatus; doneAtMs: number | null };
 
-export function botProgress(bot: Bot, seed: number, elapsedMs: number, answer: readonly string[]): BotProgress {
-  const total = bot.solvesAt ?? MAX_ATTEMPTS;
+/** A bot that would solve it after the attempt limit loses at the limit. */
+export function botProgress(bot: Bot, seed: number, elapsedMs: number, answer: readonly string[], maxAttempts = MAX_ATTEMPTS): BotProgress {
+  const solves = bot.solvesAt !== null && bot.solvesAt <= maxAttempts;
+  const total = solves ? (bot.solvesAt ?? maxAttempts) : maxAttempts;
   const made = Math.min(total, Math.floor(elapsedMs / bot.paceMs));
   const attempts = Array.from({ length: made }, (_, index) => botGuess(bot, seed, index + 1, answer));
   if (made < total) return { attempts, status: "IN_PROGRESS", doneAtMs: null };
-  return { attempts, status: bot.solvesAt === null ? "LOST" : "WON", doneAtMs: total * bot.paceMs };
+  return { attempts, status: solves ? "WON" : "LOST", doneAtMs: total * bot.paceMs };
 }
 
 const THINKING_SHARE = 0.4;
@@ -113,8 +115,8 @@ const TYPING_SHARE = 0.5;
  * The letters of its next guess the bot has typed by now: after each guess it thinks for a while, then types
  * one letter at a time and sends the row before its next guess is due.
  */
-export function botDraft(bot: Bot, seed: number, elapsedMs: number, answer: readonly string[]): string[] {
-  const progress = botProgress(bot, seed, elapsedMs, answer);
+export function botDraft(bot: Bot, seed: number, elapsedMs: number, answer: readonly string[], maxAttempts = MAX_ATTEMPTS): string[] {
+  const progress = botProgress(bot, seed, elapsedMs, answer, maxAttempts);
   if (progress.status !== "IN_PROGRESS") return [];
   const made = progress.attempts.length;
   const typing = elapsedMs - made * bot.paceMs - bot.paceMs * THINKING_SHARE;

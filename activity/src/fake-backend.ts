@@ -103,14 +103,15 @@ export function createFakeBackend(options: FakeOptions): Backend {
       {
         code,
         instanceId: match.spec.instanceId,
-        host: OPPONENTS[0] ?? null,
-        bots: OPPONENTS.slice(1),
+        host: match.spec.host,
+        bots: match.spec.bots,
         answer: otherWord(),
         autoStart: { kind: "after-join", ms: HOST_STARTS_AFTER_JOIN_MS },
+        settings: match.settings(),
       },
       now,
     );
-    match.followUp = { code, hostName: OPPONENTS[0]?.name ?? "Zsófi" };
+    match.followUp = { code, hostName: match.spec.host?.name ?? "Zsófi" };
     return match.view(now);
   }
 
@@ -204,11 +205,18 @@ export function createFakeBackend(options: FakeOptions): Backend {
         existing.join(now);
         return present(existing, now);
       }
+      if (match.spec.host !== null) throw new ApiError(409, "WAITING_FOR_HOST", "A házigazda még nem indított új kört.");
       const code2 = freshCode();
-      const followUp = register({ code: code2, instanceId: match.spec.instanceId, host: null, bots: OPPONENTS, answer: otherWord(), autoStart: { kind: "never" } }, now);
+      const followUp = register(
+        { code: code2, instanceId: match.spec.instanceId, host: null, bots: OPPONENTS, answer: otherWord(), autoStart: { kind: "never" }, settings: match.settings() },
+        now,
+      );
       match.followUp = { code: code2, hostName: YOU };
       return followUp.view(now);
     },
+    configureMatch: async (code, limitSeconds, maxAttempts) => find(code).configure(limitSeconds, maxAttempts, Date.now()),
+    kickPlayer: async (code, playerId) => find(code).kick(playerId, Date.now()),
+    leaveMatch: async () => undefined,
     matchHistory: async (before) => pageAfter(playedItems(Date.now()), before, (item) => item.code),
     dailyHistory: async (before) => pageAfter(dailyItems(Date.now()), before, (item) => item.puzzleNumber),
     dailyLeaderboard: async () => fakeDailyStandings(),

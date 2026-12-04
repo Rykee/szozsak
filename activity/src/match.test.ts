@@ -12,6 +12,7 @@ const board = {
 };
 
 const me = {
+  id: "1",
   name: "Márk",
   you: true,
   host: true,
@@ -25,7 +26,7 @@ const me = {
   draft: null,
 };
 
-const other = { ...me, name: "Zsófi", you: false, host: false, letters: null };
+const other = { ...me, id: "2", name: "Zsófi", you: false, host: false, letters: null };
 
 const lobby = {
   code: "K7M2Q",
@@ -34,6 +35,7 @@ const lobby = {
   youAreHost: true,
   maxPlayers: 10,
   timeLimitSeconds: 600,
+  maxAttempts: 6,
   remainingMs: null,
   you: null,
   answer: null,

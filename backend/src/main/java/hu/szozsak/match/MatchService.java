@@ -1,16 +1,20 @@
 package hu.szozsak.match;
 
+import static hu.szozsak.match.MatchRejectedException.Reason.CANNOT_KICK_HOST;
 import static hu.szozsak.match.MatchRejectedException.Reason.INVALID_DRAFT;
 import static hu.szozsak.match.MatchRejectedException.Reason.INVALID_REACTION;
+import static hu.szozsak.match.MatchRejectedException.Reason.KICKED;
 import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_FULL;
 import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_NOT_FINISHED;
 import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_NOT_FOUND;
 import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_NOT_STARTED;
 import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_OVER;
+import static hu.szozsak.match.MatchRejectedException.Reason.MATCH_STARTED;
 import static hu.szozsak.match.MatchRejectedException.Reason.NOT_A_PLAYER;
 import static hu.szozsak.match.MatchRejectedException.Reason.NOT_HOST;
 import static hu.szozsak.match.MatchRejectedException.Reason.NOT_IN_MATCH;
 import static hu.szozsak.match.MatchRejectedException.Reason.TOO_MANY_REACTIONS;
+import static hu.szozsak.match.MatchRejectedException.Reason.WAITING_FOR_HOST;
 
 import hu.szozsak.domain.Attempt;
 import hu.szozsak.domain.Player;
@@ -40,8 +44,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Creates matches and plays them. Every time comes from the injected clock. Join and start lock the
- * match row, so nobody joins after the start and the player limit holds.
+ * Creates matches and plays them. Every time comes from the injected clock. Join, start and the host's
+ * lobby actions lock the match row, so nobody joins after the start and the player limit holds. The host
+ * passes to the next player in join order when the host leaves or stops polling, except while the match
+ * is played, when there is nothing for a host to do.
  */
 @Service
 public class MatchService {
@@ -69,7 +75,7 @@ public class MatchService {
 	private record Stored(long id, Match match) {
 	}
 
-	private record Header(long id, Word answer, PlayerId host, Instant startedAt) {
+	private record Header(long id, Word answer, PlayerId host, Instant startedAt, MatchSettings settings) {
 	}
 
 	private record PlayerRow(PlayerId id, String displayName) {
@@ -87,22 +93,24 @@ public class MatchService {
 	private final GuessReader guesses;
 	private final PuzzleCalendar calendar;
 	private final Clock clock;
-	private final Duration timeLimit;
+	private final MatchSettings defaults;
 	private final int maxPlayers;
 	private final int maxSpectators;
 	private final MatchDrafts drafts;
+	private final MatchPresence presence;
 
 	MatchService(JdbcClient jdbc, GuessReader guesses, PuzzleCalendar calendar, Clock clock, MatchDrafts drafts,
-			@Value("${szozsak.match.time-limit}") Duration timeLimit, @Value("${szozsak.match.max-players}") int maxPlayers,
-			@Value("${szozsak.match.max-spectators}") int maxSpectators) {
+			MatchPresence presence, @Value("${szozsak.match.time-limit}") Duration timeLimit,
+			@Value("${szozsak.match.max-players}") int maxPlayers, @Value("${szozsak.match.max-spectators}") int maxSpectators) {
 		this.jdbc = jdbc;
 		this.guesses = guesses;
 		this.calendar = calendar;
 		this.clock = clock;
-		this.timeLimit = timeLimit;
+		this.defaults = new MatchSettings(timeLimit, Game.MAX_ATTEMPTS);
 		this.maxPlayers = maxPlayers;
 		this.maxSpectators = maxSpectators;
 		this.drafts = drafts;
+		this.presence = presence;
 	}
 
 	public int maxPlayers() {
@@ -117,17 +125,18 @@ public class MatchService {
 	public Snapshot create(Player host, String instanceId) {
 		Instant now = clock.instant();
 		String instance = instanceId == null || instanceId.isBlank() ? null : instanceId.strip();
-		return snapshot(insertMatch(host, now, instance, null), now);
+		return snapshot(insertMatch(host, now, instance, null, defaults), now);
 	}
 
 	/** Inserts a match with a free code, and the host joins it. {@code rematchOf} is the match this one follows, or null. */
-	private MatchCode insertMatch(Player host, Instant now, String instance, Long rematchOf) {
+	private MatchCode insertMatch(Player host, Instant now, String instance, Long rematchOf, MatchSettings settings) {
 		long wordId = pickAnswerWord();
 		for (int tries = 0; tries < CODE_TRIES; tries++) {
 			MatchCode code = MatchCode.random();
 			Optional<Long> id = jdbc.sql("""
-					insert into match (code, word_id, host_id, created_at, discord_instance_id, rematch_of)
-					values (:code, :word, :host, :now, :instance, :rematchOf)
+					insert into match (code, word_id, host_id, created_at, discord_instance_id, rematch_of,
+						time_limit_seconds, max_attempts)
+					values (:code, :word, :host, :now, :instance, :rematchOf, :timeLimit, :maxAttempts)
 					on conflict (code) do nothing
 					returning id
 					""")
@@ -137,10 +146,13 @@ public class MatchService {
 					.param("now", utc(now))
 					.param("instance", instance)
 					.param("rematchOf", rematchOf)
+					.param("timeLimit", settings.timeLimit().toSeconds())
+					.param("maxAttempts", settings.maxAttempts())
 					.query(Long.class)
 					.optional();
 			if (id.isPresent()) {
 				addPlayer(id.get(), host, now);
+				presence.seen(code, host.id(), now);
 				return code;
 			}
 		}
@@ -159,8 +171,12 @@ public class MatchService {
 
 	private Snapshot joinLocked(Player user, Stored stored, Instant now) {
 		Match match = stored.match();
+		presence.seen(match.code(), user.id(), now);
 		if (match.roleOf(user.id()).isPresent()) {
-			return snapshot(stored, now);
+			return snapshot(handOver(stored, now), now);
+		}
+		if (kicked(stored.id(), user.id())) {
+			throw new MatchRejectedException(KICKED);
 		}
 		if (match.startedAt() == null) {
 			if (match.entries().size() >= maxPlayers) {
@@ -173,7 +189,7 @@ public class MatchService {
 			}
 			addSpectator(stored.id(), user, now);
 		}
-		return snapshot(match.code(), now);
+		return snapshot(handOver(find(match.code(), now, false).orElseThrow(), now), now);
 	}
 
 	/** Starts everyone's clock. Starting a match that has started changes nothing. */
@@ -182,9 +198,7 @@ public class MatchService {
 		Instant now = clock.instant();
 		Stored stored = require(typedCode, now, true);
 		Match match = stored.match();
-		if (!match.host().equals(user.id())) {
-			throw new MatchRejectedException(NOT_HOST);
-		}
+		requireHost(user, match, now);
 		if (match.startedAt() == null) {
 			jdbc.sql("update match set started_at = :now where id = :id")
 					.param("now", utc(now))
@@ -198,10 +212,76 @@ public class MatchService {
 	public Snapshot get(Player user, String typedCode) {
 		Instant now = clock.instant();
 		Stored stored = require(typedCode, now, false);
-		if (stored.match().roleOf(user.id()).isEmpty()) {
-			throw new MatchRejectedException(NOT_IN_MATCH);
+		requireMember(user, stored);
+		presence.seen(stored.match().code(), user.id(), now);
+		return snapshot(handOver(stored, now), now);
+	}
+
+	/** Changes the lobby's settings. Only the host can, and only before the start. */
+	@Transactional
+	public Snapshot configure(Player user, String typedCode, MatchSettings settings) {
+		Instant now = clock.instant();
+		Stored stored = require(typedCode, now, true);
+		requireLobbyHost(user, stored.match(), now);
+		jdbc.sql("update match set time_limit_seconds = :timeLimit, max_attempts = :maxAttempts where id = :id")
+				.param("timeLimit", settings.timeLimit().toSeconds())
+				.param("maxAttempts", settings.maxAttempts())
+				.param("id", stored.id())
+				.update();
+		return snapshot(stored.match().code(), now);
+	}
+
+	/**
+	 * Removes a player from the lobby for good: they cannot join this match again. Only the host can, and
+	 * only before the start. Kicking someone who is not in the lobby changes nothing.
+	 */
+	@Transactional
+	public Snapshot kick(Player user, String typedCode, String typedPlayer) {
+		Instant now = clock.instant();
+		Stored stored = require(typedCode, now, true);
+		Match match = stored.match();
+		requireLobbyHost(user, match, now);
+		Optional<PlayerId> target = playerId(typedPlayer).filter(id -> match.entry(id).isPresent());
+		if (target.isEmpty()) {
+			return snapshot(stored, now);
 		}
-		return snapshot(stored, now);
+		if (target.get().equals(match.host())) {
+			throw new MatchRejectedException(CANNOT_KICK_HOST);
+		}
+		removePlayer(stored.id(), target.get());
+		jdbc.sql("insert into match_kick (match_id, player_id) values (:match, :player) on conflict do nothing")
+				.param("match", stored.id())
+				.param("player", target.get().value())
+				.update();
+		return snapshot(match.code(), now);
+	}
+
+	/**
+	 * Leaves the match's screen. Leaving the lobby gives up the seat, unless you are the last one in it.
+	 * Once the match has started your board stays, since it is part of the result. A host who leaves
+	 * hands the host on to the player who joined first among those still here.
+	 */
+	@Transactional
+	public void leave(Player user, String typedCode) {
+		Instant now = clock.instant();
+		Stored stored = require(typedCode, now, true);
+		Match match = stored.match();
+		if (match.roleOf(user.id()).isEmpty()) {
+			return;
+		}
+		presence.left(match.code(), user.id());
+		boolean seatGivenUp = match.status(now) == MatchStatus.LOBBY && match.entries().size() > 1;
+		if (seatGivenUp) {
+			if (match.host().equals(user.id())) {
+				PlayerId next = match.successor(id -> presence.here(match.code(), id, now))
+						.or(() -> match.successor(id -> !id.equals(user.id())))
+						.orElseThrow();
+				setHost(stored.id(), match.host(), next);
+			}
+			removePlayer(stored.id(), user.id());
+			return;
+		}
+		handOver(stored, now);
 	}
 
 	/**
@@ -212,9 +292,8 @@ public class MatchService {
 	public Snapshot react(Player user, String typedCode, String emoji) {
 		Instant now = clock.instant();
 		Stored stored = require(typedCode, now, true);
-		if (stored.match().roleOf(user.id()).isEmpty()) {
-			throw new MatchRejectedException(NOT_IN_MATCH);
-		}
+		requireMember(user, stored);
+		presence.seen(stored.match().code(), user.id(), now);
 		Reaction reaction = Reaction.parse(emoji).orElseThrow(() -> new MatchRejectedException(INVALID_REACTION));
 		Optional<Instant> previous = jdbc.sql("""
 				select created_at from match_reaction
@@ -249,6 +328,7 @@ public class MatchService {
 		Stored stored = require(typedCode, now, false);
 		Match match = stored.match();
 		Entry entry = playing(user, match, now);
+		presence.seen(match.code(), user.id(), now);
 		Word guess = guesses.read(tiles, match.answer());
 		Attempt attempt = entry.game().play(guess);
 		try {
@@ -281,6 +361,7 @@ public class MatchService {
 		Instant now = clock.instant();
 		Match match = require(typedCode, now, false).match();
 		Game game = playing(user, match, now).game();
+		presence.seen(match.code(), user.id(), now);
 		if (game.status() == GameStatus.IN_PROGRESS && game.attempts().size() == row) {
 			drafts.put(match.code(), user.id(), row, letters);
 		}
@@ -332,6 +413,76 @@ public class MatchService {
 				.update();
 	}
 
+	/** Takes a seat back in the lobby. Nobody has played there yet, so the seat holds nothing else. */
+	private void removePlayer(long matchId, PlayerId player) {
+		jdbc.sql("delete from match_player where match_id = :match and player_id = :player")
+				.param("match", matchId)
+				.param("player", player.value())
+				.update();
+	}
+
+	private boolean kicked(long matchId, PlayerId player) {
+		return jdbc.sql("select exists (select 1 from match_kick where match_id = :match and player_id = :player)")
+				.param("match", matchId)
+				.param("player", player.value())
+				.query(Boolean.class)
+				.single();
+	}
+
+	private void requireMember(Player user, Stored stored) {
+		if (stored.match().roleOf(user.id()).isEmpty()) {
+			throw new MatchRejectedException(kicked(stored.id(), user.id()) ? KICKED : NOT_IN_MATCH);
+		}
+	}
+
+	private void requireHost(Player user, Match match, Instant now) {
+		if (!match.host().equals(user.id())) {
+			throw new MatchRejectedException(NOT_HOST);
+		}
+		presence.seen(match.code(), user.id(), now);
+	}
+
+	private void requireLobbyHost(Player user, Match match, Instant now) {
+		requireHost(user, match, now);
+		if (match.status(now) != MatchStatus.LOBBY) {
+			throw new MatchRejectedException(MATCH_STARTED);
+		}
+	}
+
+	/**
+	 * Passes the host on when the host is gone, to the player who joined first among those still here.
+	 * Not while the match is played: a host has nothing to do then, and a short loss of connection
+	 * should not cost the role. The update only applies if nobody passed the host on in the meantime.
+	 */
+	private Stored handOver(Stored stored, Instant now) {
+		Match match = stored.match();
+		if (match.status(now) == MatchStatus.PLAYING) {
+			return stored;
+		}
+		Optional<PlayerId> next = match.successor(id -> presence.here(match.code(), id, now));
+		if (next.isEmpty() || !setHost(stored.id(), match.host(), next.get())) {
+			return stored;
+		}
+		return find(match.code(), now, false).orElseThrow();
+	}
+
+	private boolean setHost(long matchId, PlayerId from, PlayerId to) {
+		return jdbc.sql("update match set host_id = :to where id = :id and host_id = :from")
+				.param("to", to.value())
+				.param("id", matchId)
+				.param("from", from.value())
+				.update() == 1;
+	}
+
+	private static Optional<PlayerId> playerId(String typed) {
+		try {
+			long value = Long.parseLong(typed);
+			return value > 0 ? Optional.of(new PlayerId(value)) : Optional.empty();
+		} catch (NumberFormatException e) {
+			return Optional.empty();
+		}
+	}
+
 	private void addSpectator(long matchId, Player user, Instant now) {
 		jdbc.sql("""
 				insert into match_spectator (match_id, player_id, display_name, joined_at)
@@ -345,31 +496,33 @@ public class MatchService {
 	}
 
 	/**
-	 * Plays again with the same people. The first member to ask creates the follow-up and hosts it, in
-	 * the same instance. Everyone after joins it under the normal join rules. Nobody is added unasked.
-	 * The old match's row is locked, and the unique rematch_of column backs that up: a match never has
-	 * two follow-ups.
+	 * Plays again with the same people. The host creates the follow-up, keeps hosting it, and it keeps the
+	 * instance and the settings. Anyone else who asks before that is told to wait for the host, and joins
+	 * the follow-up under the normal join rules once it exists. Nobody is added unasked. The old match's
+	 * row is locked, and the unique rematch_of column backs that up: a match never has two follow-ups.
 	 */
 	@Transactional
 	public Snapshot rematch(Player user, String typedCode) {
 		Instant now = clock.instant();
 		Stored old = require(typedCode, now, true);
-		if (old.match().roleOf(user.id()).isEmpty()) {
-			throw new MatchRejectedException(NOT_IN_MATCH);
-		}
+		requireMember(user, old);
 		if (old.match().status(now) != MatchStatus.FINISHED) {
 			throw new MatchRejectedException(MATCH_NOT_FINISHED);
 		}
+		presence.seen(old.match().code(), user.id(), now);
 		Optional<MatchCode> existing = followUpCode(old.id());
 		if (existing.isPresent()) {
 			return joinLocked(user, find(existing.get(), now, true).orElseThrow(), now);
+		}
+		if (!handOver(old, now).match().host().equals(user.id())) {
+			throw new MatchRejectedException(WAITING_FOR_HOST);
 		}
 		String instance = jdbc.sql("select discord_instance_id from match where id = :id")
 				.param("id", old.id())
 				.query(String.class)
 				.optional()
 				.orElse(null);
-		return snapshot(insertMatch(user, now, instance, old.id()), now);
+		return snapshot(insertMatch(user, now, instance, old.id(), old.match().settings()), now);
 	}
 
 	private Optional<MatchCode> followUpCode(long matchId) {
@@ -417,7 +570,9 @@ public class MatchService {
 				select r.id, r.emoji,
 					coalesce(
 						(select p.display_name from match_player p where p.match_id = r.match_id and p.player_id = r.player_id),
-						(select s.display_name from match_spectator s where s.match_id = r.match_id and s.player_id = r.player_id)
+						(select s.display_name from match_spectator s where s.match_id = r.match_id and s.player_id = r.player_id),
+						(select a.display_name from player a where a.id = r.player_id),
+						'Játékos'
 					) as name
 				from match_reaction r
 				where r.match_id = :id and r.created_at > :since
@@ -448,7 +603,7 @@ public class MatchService {
 	/** Rebuilds each player's game from the stored attempts. The lock holds the match row until the transaction ends. */
 	private Optional<Stored> find(MatchCode code, Instant now, boolean lock) {
 		Optional<Header> header = jdbc.sql("""
-				select m.id, w.letters, m.host_id, m.started_at
+				select m.id, w.letters, m.host_id, m.started_at, m.time_limit_seconds, m.max_attempts
 				from match m join word w on w.id = m.word_id
 				where m.code = :code
 				""" + (lock ? "for update of m" : ""))
@@ -457,7 +612,8 @@ public class MatchService {
 						rs.getLong("id"),
 						Word.parse(rs.getString("letters")),
 						new PlayerId(rs.getLong("host_id")),
-						instant(rs.getObject("started_at", OffsetDateTime.class))))
+						instant(rs.getObject("started_at", OffsetDateTime.class)),
+						new MatchSettings(Duration.ofSeconds(rs.getInt("time_limit_seconds")), rs.getInt("max_attempts"))))
 				.optional();
 		return header.map(h -> {
 			List<PlayerRow> players = jdbc.sql("""
@@ -482,7 +638,7 @@ public class MatchService {
 					.collect(Collectors.groupingBy(AttemptRow::player));
 			List<Entry> entries = players.stream().map(player -> {
 				List<AttemptRow> rows = attempts.getOrDefault(player.id(), List.of());
-				Game game = Game.replay(h.answer(), rows.stream().map(AttemptRow::guess).toList());
+				Game game = Game.replay(h.answer(), rows.stream().map(AttemptRow::guess).toList(), h.settings().maxAttempts());
 				return new Entry(player.id(), player.displayName(), game, rows.stream().map(AttemptRow::at).toList());
 			}).toList();
 			List<Match.Spectator> spectators = jdbc.sql("""
@@ -493,7 +649,7 @@ public class MatchService {
 					.param("id", h.id())
 					.query((rs, row) -> new Match.Spectator(new PlayerId(rs.getLong("player_id")), rs.getString("display_name")))
 					.list();
-			return new Stored(h.id(), new Match(code, h.answer(), h.host(), h.startedAt(), timeLimit, entries, spectators));
+			return new Stored(h.id(), new Match(code, h.answer(), h.host(), h.startedAt(), h.settings(), entries, spectators));
 		});
 	}
 

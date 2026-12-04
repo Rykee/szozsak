@@ -101,8 +101,8 @@ class MatchApiTest {
 		MvcTestResult created = post(1, "/api/matches");
 		assertThat(created).hasStatusOk().bodyJson().isStrictlyEqualTo("""
 				{"code": "%s", "status": "LOBBY", "role": "PLAYER", "youAreHost": true, "maxPlayers": 3,
-				 "timeLimitSeconds": 600, "remainingMs": null, "you": null,
-				 "players": [{"name": "Player 1", "you": true, "host": true, "status": "IN_PROGRESS", "marks": [],
+				 "timeLimitSeconds": 600, "maxAttempts": 6, "remainingMs": null, "you": null,
+				 "players": [{"id": "1", "name": "Player 1", "you": true, "host": true, "status": "IN_PROGRESS", "marks": [],
 				              "letters": [], "attempts": 0, "solvedInMs": null, "place": null,
 				   "typed": 0, "draft": null}],
 				 "spectators": [], "answer": null, "reactions": [], "rematch": null}
@@ -341,6 +341,153 @@ class MatchApiTest {
 	}
 
 	@Test
+	void theHostSetsTheTimeLimitAndTheGuessesInTheLobby() {
+		String code = code(post(1, "/api/matches"));
+		post(2, "/api/matches/" + code + "/players");
+		MvcTestResult changed = settings(1, code, 120, 4);
+		assertThat(changed).hasStatusOk();
+		assertThat(readLong(changed, "$.timeLimitSeconds")).isEqualTo(120);
+		assertThat(read(changed, "$.maxAttempts")).isEqualTo(4);
+		assertThat(read(get(2, code), "$.maxAttempts")).isEqualTo(4);
+
+		MvcTestResult started = post(1, "/api/matches/" + code + "/start");
+		assertThat(readLong(started, "$.remainingMs")).isEqualTo(120_000);
+		assertThat(read(started, "$.you.maxAttempts")).isEqualTo(4);
+		for (int i = 0; i < 4; i++) {
+			attempt(2, code, "k", "a", "p", "t", "a");
+		}
+		MvcTestResult out = get(2, code);
+		assertThat(read(out, "$.you.status")).isEqualTo("LOST");
+		assertThat(read(out, "$.you.answer.word")).isEqualTo("torna");
+
+		CLOCK.advance(Duration.ofMinutes(2));
+		assertThat(read(get(1, code), "$.status")).isEqualTo("FINISHED");
+	}
+
+	@Test
+	void onlyTheHostChangesTheSettingsAndOnlyToAllowedValuesBeforeTheStart() {
+		String code = code(post(1, "/api/matches"));
+		post(2, "/api/matches/" + code + "/players");
+		assertError(settings(2, code, 120, 4), 403, "NOT_HOST", "Ezt csak a házigazda teheti meg.");
+		for (int[] wrong : new int[][] {{30, 6}, {90, 6}, {1860, 6}, {600, 2}, {600, 11}}) {
+			assertError(settings(1, code, wrong[0], wrong[1]), 422, "INVALID_SETTINGS", "Érvénytelen beállítás.");
+		}
+		assertThat(read(get(1, code), "$.maxAttempts")).isEqualTo(6);
+		post(1, "/api/matches/" + code + "/start");
+		assertError(settings(1, code, 120, 4), 409, "MATCH_STARTED", "A játék már elkezdődött.");
+	}
+
+	@Test
+	void theFollowUpKeepsTheSettings() {
+		String code = code(post(1, "/api/matches"));
+		settings(1, code, 300, 8);
+		post(1, "/api/matches/" + code + "/start");
+		attempt(1, code, "t", "o", "r", "n", "a");
+		MvcTestResult next = post(1, "/api/matches/" + code + "/rematch");
+		assertThat(readLong(next, "$.timeLimitSeconds")).isEqualTo(300);
+		assertThat(read(next, "$.maxAttempts")).isEqualTo(8);
+	}
+
+	@Test
+	void theHostKicksAPlayerWhoCannotComeBack() {
+		String code = code(post(1, "/api/matches"));
+		post(2, "/api/matches/" + code + "/players");
+		post(3, "/api/matches/" + code + "/players");
+		MvcTestResult after = kick(1, code, "2");
+		assertThat(after).hasStatusOk();
+		assertThat(read(after, "$.players[*].name")).isEqualTo(List.of("Player 1", "Player 3"));
+		assertError(get(2, code), 403, "KICKED", "A házigazda kirúgott ebből a játékból.");
+		assertError(post(2, "/api/matches/" + code + "/players"), 403, "KICKED", "A házigazda kirúgott ebből a játékból.");
+		assertError(react(2, code, "🔥"), 403, "KICKED", "A házigazda kirúgott ebből a játékból.");
+		assertThat(kick(1, code, "2")).hasStatusOk();
+		assertThat(kick(1, code, "nobody")).hasStatusOk();
+		assertThat(read(get(1, code), "$.players.length()")).isEqualTo(2);
+	}
+
+	@Test
+	void onlyTheHostKicksOthersAndOnlyInTheLobby() {
+		String code = code(post(1, "/api/matches"));
+		post(2, "/api/matches/" + code + "/players");
+		assertError(kick(2, code, "1"), 403, "NOT_HOST", "Ezt csak a házigazda teheti meg.");
+		assertError(kick(1, code, "1"), 422, "CANNOT_KICK_HOST", "A házigazdát nem lehet kirúgni.");
+		post(1, "/api/matches/" + code + "/start");
+		assertError(kick(1, code, "2"), 409, "MATCH_STARTED", "A játék már elkezdődött.");
+		assertThat(read(get(1, code), "$.players.length()")).isEqualTo(2);
+	}
+
+	@Test
+	void aKickedPlayersReactionKeepsItsName() {
+		String code = code(post(1, "/api/matches"));
+		post(2, "/api/matches/" + code + "/players");
+		react(2, code, "🔥");
+		kick(1, code, "2");
+		assertThat(read(get(1, code), "$.reactions[0].name")).isEqualTo("Player 2");
+	}
+
+	@Test
+	void leavingTheLobbyGivesUpTheSeat() {
+		String code = code(post(1, "/api/matches"));
+		post(2, "/api/matches/" + code + "/players");
+		assertThat(leave(2, code)).hasStatus(204);
+		assertThat(read(get(1, code), "$.players[*].name")).isEqualTo(List.of("Player 1"));
+		assertError(get(2, code), 403, "NOT_IN_MATCH", "Nem vagy tagja ennek a játéknak.");
+		assertThat(post(2, "/api/matches/" + code + "/players")).hasStatusOk();
+		assertThat(leave(4, code)).hasStatus(204);
+	}
+
+	@Test
+	void aHostWhoLeavesTheLobbyHandsTheHostToTheNextPlayer() {
+		String code = code(post(1, "/api/matches"));
+		CLOCK.advance(Duration.ofSeconds(1));
+		post(2, "/api/matches/" + code + "/players");
+		CLOCK.advance(Duration.ofSeconds(1));
+		post(3, "/api/matches/" + code + "/players");
+		leave(1, code);
+		MvcTestResult second = get(2, code);
+		assertThat(read(second, "$.youAreHost")).isEqualTo(true);
+		assertThat(read(second, "$.players[*].name")).isEqualTo(List.of("Player 2", "Player 3"));
+		assertThat(read(second, "$.players[0].host")).isEqualTo(true);
+	}
+
+	@Test
+	void theLastPlayerLeavingKeepsTheLobbyAndTheNextOneToComeHostsIt() {
+		String code = code(post(1, "/api/matches"));
+		leave(1, code);
+		assertThat(read(get(1, code), "$.players[*].name")).isEqualTo(List.of("Player 1"));
+		leave(1, code);
+		MvcTestResult joined = post(2, "/api/matches/" + code + "/players");
+		assertThat(read(joined, "$.youAreHost")).isEqualTo(true);
+	}
+
+	@Test
+	void aHostWhoStopsPollingHandsTheHostOn() {
+		String code = code(post(1, "/api/matches"));
+		post(2, "/api/matches/" + code + "/players");
+		CLOCK.advance(Duration.ofSeconds(15));
+		assertThat(read(get(2, code), "$.youAreHost")).isEqualTo(false);
+		CLOCK.advance(Duration.ofSeconds(10));
+		assertThat(read(get(2, code), "$.youAreHost")).isEqualTo(true);
+		assertThat(read(get(1, code), "$.youAreHost")).isEqualTo(false);
+	}
+
+	@Test
+	void theHostStaysWhileTheMatchIsPlayed() {
+		String code = startedMatch(1, 2);
+		CLOCK.advance(Duration.ofMinutes(1));
+		assertThat(read(get(2, code), "$.players[0].host")).isEqualTo(true);
+	}
+
+	@Test
+	void whenTheHostIsGoneFromTheResultsTheNextPlayerStartsTheFollowUp() {
+		String code = finishedMatch(1, 2);
+		leave(1, code);
+		MvcTestResult next = post(2, "/api/matches/" + code + "/rematch");
+		assertThat(next).hasStatusOk();
+		assertThat(read(next, "$.youAreHost")).isEqualTo(true);
+		assertThat(read(get(2, code), "$.rematch.hostName")).isEqualTo("Player 2");
+	}
+
+	@Test
 	void aRematchNeedsAFinishedMatch() {
 		String code = code(post(1, "/api/matches"));
 		assertError(post(1, "/api/matches/" + code + "/rematch"), 409, "MATCH_NOT_FINISHED", "A játék még tart.");
@@ -358,52 +505,57 @@ class MatchApiTest {
 	}
 
 	@Test
-	void theFirstToAskHostsTheFollowUpLobby() {
+	void onlyTheHostStartsTheFollowUpAndKeepsHostingIt() {
 		String code = finishedMatch(1, 2);
-		MvcTestResult next = post(2, "/api/matches/" + code + "/rematch");
+		assertError(post(2, "/api/matches/" + code + "/rematch"), 409, "WAITING_FOR_HOST", "A házigazda még nem indított új kört.");
+		assertThat(jdbc.sql("select count(*) from match where rematch_of is not null").query(Integer.class).single()).isZero();
+
+		MvcTestResult next = post(1, "/api/matches/" + code + "/rematch");
 		assertThat(next).hasStatusOk();
 		assertThat(read(next, "$.code")).isNotEqualTo(code);
 		assertThat(read(next, "$.status")).isEqualTo("LOBBY");
 		assertThat(read(next, "$.role")).isEqualTo("PLAYER");
 		assertThat(read(next, "$.youAreHost")).isEqualTo(true);
-		assertThat(read(next, "$.players[*].name")).isEqualTo(List.of("Player 2"));
+		assertThat(read(next, "$.players[*].name")).isEqualTo(List.of("Player 1"));
 		assertThat(read(next, "$.rematch")).isNull();
 
 		String nextCode = code(next);
 		for (int member : List.of(1, 2)) {
-			assertThat(read(get(member, code), "$.rematch")).isEqualTo(Map.of("code", nextCode, "hostName", "Player 2"));
+			assertThat(read(get(member, code), "$.rematch")).isEqualTo(Map.of("code", nextCode, "hostName", "Player 1"));
 		}
-		assertThat(get(1, nextCode)).hasStatus(403);
+		assertThat(get(2, nextCode)).hasStatus(403);
 	}
 
 	@Test
 	void aSecondPresserJoinsTheExistingFollowUp() {
 		String code = finishedMatch(1, 2);
-		String nextCode = code(post(2, "/api/matches/" + code + "/rematch"));
+		String nextCode = code(post(1, "/api/matches/" + code + "/rematch"));
 		CLOCK.advance(Duration.ofSeconds(1));
-		MvcTestResult joined = post(1, "/api/matches/" + code + "/rematch");
+		MvcTestResult joined = post(2, "/api/matches/" + code + "/rematch");
 		assertThat(read(joined, "$.code")).isEqualTo(nextCode);
 		assertThat(read(joined, "$.youAreHost")).isEqualTo(false);
-		assertThat(read(joined, "$.players[*].name")).isEqualTo(List.of("Player 2", "Player 1"));
-		assertThat(read(post(1, "/api/matches/" + code + "/rematch"), "$.players.length()")).isEqualTo(2);
+		assertThat(read(joined, "$.players[*].name")).isEqualTo(List.of("Player 1", "Player 2"));
+		assertThat(read(post(2, "/api/matches/" + code + "/rematch"), "$.players.length()")).isEqualTo(2);
 		assertThat(jdbc.sql("select count(*) from match where rematch_of is not null").query(Integer.class).single()).isEqualTo(1);
 	}
 
 	@Test
-	void aSpectatorCanStartTheRematch() {
+	void aSpectatorWaitsForTheHostAndThenJoinsAsAPlayer() {
 		String code = finishedMatch(1, 2);
 		post(3, "/api/matches/" + code + "/players");
+		assertError(post(3, "/api/matches/" + code + "/rematch"), 409, "WAITING_FOR_HOST", "A házigazda még nem indított új kört.");
+		post(1, "/api/matches/" + code + "/rematch");
 		MvcTestResult next = post(3, "/api/matches/" + code + "/rematch");
-		assertThat(read(next, "$.youAreHost")).isEqualTo(true);
+		assertThat(read(next, "$.youAreHost")).isEqualTo(false);
 		assertThat(read(next, "$.role")).isEqualTo("PLAYER");
-		assertThat(read(get(1, code), "$.rematch.hostName")).isEqualTo("Player 3");
+		assertThat(read(get(3, code), "$.rematch.hostName")).isEqualTo("Player 1");
 	}
 
 	@Test
-	void membersPressingAtOnceEndUpInOneFollowUp() throws Exception {
+	void pressingAtOnceMakesOneFollowUp() throws Exception {
 		String code = finishedMatch(1, 2);
 		post(3, "/api/matches/" + code + "/players");
-		int[] members = {1, 2, 3};
+		int[] members = {1, 1, 1};
 		CountDownLatch start = new CountDownLatch(1);
 		ExecutorService pool = Executors.newFixedThreadPool(members.length);
 		List<Future<String>> results = new ArrayList<>();
@@ -423,7 +575,7 @@ class MatchApiTest {
 		assertThat(codes).hasSize(3).containsOnly(codes.getFirst());
 		assertThat(jdbc.sql("select count(*) from match where rematch_of is not null").query(Integer.class).single()).isEqualTo(1);
 		assertThat(jdbc.sql("select count(*) from match_player p join match m on m.id = p.match_id where m.rematch_of is not null")
-				.query(Integer.class).single()).isEqualTo(3);
+				.query(Integer.class).single()).isEqualTo(1);
 	}
 
 	@Test
@@ -639,8 +791,8 @@ class MatchApiTest {
 	void onlyTheHostStartsAndOnlyOnce() {
 		String code = code(post(1, "/api/matches"));
 		post(2, "/api/matches/" + code + "/players");
-		assertError(post(2, "/api/matches/" + code + "/start"), 403, "NOT_HOST", "Csak a házigazda indíthatja a játékot.");
-		assertError(post(3, "/api/matches/" + code + "/start"), 403, "NOT_HOST", "Csak a házigazda indíthatja a játékot.");
+		assertError(post(2, "/api/matches/" + code + "/start"), 403, "NOT_HOST", "Ezt csak a házigazda teheti meg.");
+		assertError(post(3, "/api/matches/" + code + "/start"), 403, "NOT_HOST", "Ezt csak a házigazda teheti meg.");
 		assertThat(get(1, code)).bodyJson().extractingPath("$.status").isEqualTo("LOBBY");
 
 		CLOCK.advance(Duration.ofSeconds(5));
@@ -805,13 +957,13 @@ class MatchApiTest {
 		MvcTestResult started = post(1, "/api/matches/" + code + "/start");
 		assertThat(started).hasStatusOk().bodyJson().isStrictlyEqualTo("""
 				{"code": "%s", "status": "PLAYING", "role": "PLAYER", "youAreHost": true, "maxPlayers": 3, "timeLimitSeconds": 600,
-				 "remainingMs": 600000,
+				 "maxAttempts": 6, "remainingMs": 600000,
 				 "you": {"wordLength": 5, "maxAttempts": 6, "status": "IN_PROGRESS", "attemptsLeft": 6, "attempts": [], "answer": null},
 				 "players": [
-				  {"name": "Player 1", "you": true, "host": true, "status": "IN_PROGRESS", "marks": [], "letters": [],
+				  {"id": "1", "name": "Player 1", "you": true, "host": true, "status": "IN_PROGRESS", "marks": [], "letters": [],
 				   "attempts": 0, "solvedInMs": null, "place": null,
 				   "typed": 0, "draft": null},
-				  {"name": "Player 2", "you": false, "host": false, "status": "IN_PROGRESS", "marks": [], "letters": null,
+				  {"id": "2", "name": "Player 2", "you": false, "host": false, "status": "IN_PROGRESS", "marks": [], "letters": null,
 				   "attempts": 0, "solvedInMs": null, "place": null,
 				   "typed": 0, "draft": null}],
 				 "spectators": [], "answer": null, "reactions": [], "rematch": null}
@@ -1144,6 +1296,20 @@ class MatchApiTest {
 
 	private MvcTestResult post(int player, String uri) {
 		return mvc.post().uri(uri).header("Authorization", "Bearer player-" + player).exchange();
+	}
+
+	private MvcTestResult settings(int player, String code, int timeLimitSeconds, int maxAttempts) {
+		return mvc.put().uri("/api/matches/" + code + "/settings").header("Authorization", "Bearer player-" + player)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"timeLimitSeconds\": %d, \"maxAttempts\": %d}".formatted(timeLimitSeconds, maxAttempts)).exchange();
+	}
+
+	private MvcTestResult kick(int player, String code, String target) {
+		return mvc.delete().uri("/api/matches/" + code + "/players/" + target).header("Authorization", "Bearer player-" + player).exchange();
+	}
+
+	private MvcTestResult leave(int player, String code) {
+		return post(player, "/api/matches/" + code + "/leave");
 	}
 
 	private MvcTestResult history(int player, String before) {

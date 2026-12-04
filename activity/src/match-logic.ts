@@ -103,7 +103,7 @@ export function boardShape(view: MatchView): BoardShape {
   const widest = Math.max(0, ...view.players.flatMap((player) => player.marks.map((row) => row.length)));
   return {
     wordLength: view.answer?.letters.length ?? (widest > 0 ? widest : STANDARD_LENGTH),
-    maxAttempts: Math.max(STANDARD_ATTEMPTS, ...view.players.map((player) => player.marks.length)),
+    maxAttempts: view.maxAttempts,
   };
 }
 
@@ -242,5 +242,5 @@ export function openMatchLabel(match: OpenMatch): OpenMatchLabel {
   const players = `${match.players} játékos`;
   return match.status === "LOBBY"
     ? { title: `${match.hostName} játéka`, detail: players, action: "Csatlakozás" }
-    : { title: `${match.hostName} játéka`, detail: `${players} · folyamatban`, action: "Nézés" };
+    : { title: `${match.hostName} játéka`, detail: `${players} · folyamatban`, action: "Nézőként csatlakozás" };
 }

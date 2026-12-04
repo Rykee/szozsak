@@ -214,6 +214,6 @@ describe("openMatchLabel", () => {
   });
 
   it("offers to watch a running match", () => {
-    expect(openMatchLabel({ code: "K7M2Q", hostName: "Alíz", status: "PLAYING", players: 4 })).toEqual({ title: "Alíz játéka", detail: "4 játékos · folyamatban", action: "Nézés" });
+    expect(openMatchLabel({ code: "K7M2Q", hostName: "Alíz", status: "PLAYING", players: 4 })).toEqual({ title: "Alíz játéka", detail: "4 játékos · folyamatban", action: "Nézőként csatlakozás" });
   });
 });
