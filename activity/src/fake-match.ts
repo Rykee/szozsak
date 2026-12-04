@@ -4,7 +4,7 @@
  * Reactions are the exception: they are generated as time passes, so each gets a stable id.
  */
 import { ApiError } from "./api";
-import { type Bot, botDraft, botProgress, boardOf, checkGuess, type FakeOptions, score, seeded } from "./fake-game";
+import { type Bot, botDraft, botProgress, boardOf, checkGuess, type FakeOptions, MAX_ATTEMPTS, score, seeded } from "./fake-game";
 import type { Attempt } from "./game";
 import type { MatchHistoryItem } from "./history";
 import type { MatchView, OpenMatch, Player, Reaction, Rematch, Role, Spectator } from "./match";
@@ -42,7 +42,11 @@ export type MatchSpec = {
   bots: readonly Bot[];
   answer: readonly string[];
   autoStart: AutoStart;
+  /** The settings the match starts with, such as a follow-up's, which keeps the old match's. */
+  settings?: FakeSettings;
 };
+
+export type FakeSettings = { limitSeconds: number; maxAttempts: number };
 
 type RecordedReaction = Reaction & { at: number };
 
@@ -58,8 +62,13 @@ export function ranked(players: Player[]): Player[] {
 export type FakeMatch = {
   readonly spec: MatchSpec;
   readonly createdAt: number;
-  /** The follow-up somebody started, once there is one. */
+  /** The follow-up the host started, once there is one. */
   followUp: Rematch | null;
+  settings: () => FakeSettings;
+  /** You set the lobby's time limit and guesses, as its host. */
+  configure: (limitSeconds: number, maxAttempts: number, now: number) => MatchView;
+  /** You remove a simulated player from the lobby, as its host. */
+  kick: (playerId: string, now: number) => MatchView;
   /** Joins you to the match as a player in the lobby, as a spectator once it has started. */
   join: (now: number) => void;
   view: (now: number) => MatchView;
@@ -70,12 +79,14 @@ export type FakeMatch = {
   listing: (now: number) => OpenMatch | null;
   /** The match as your history shows it, or null while it is not a finished match you played. */
   historyItem: (now: number) => MatchHistoryItem | null;
-  /** Whether a simulated player starts a follow-up now: some time after you first saw the results. */
+  /** Whether the simulated host starts a follow-up now: some time after you first saw the results. */
   botRematchDue: (now: number) => boolean;
 };
 
 export function createFakeMatch(options: FakeOptions, spec: MatchSpec, createdAt: number): FakeMatch {
-  const limitMs = options.limitSeconds * 1000;
+  let settings: FakeSettings = spec.settings ?? { limitSeconds: options.limitSeconds, maxAttempts: MAX_ATTEMPTS };
+  const kicked = new Set<string>();
+  const limitMs = (): number => settings.limitSeconds * 1000;
   const answer = spec.answer;
   const answerView = { word: answer.join(""), letters: [...answer] };
   const roster: readonly Bot[] = spec.host === null ? spec.bots : [spec.host, ...spec.bots];
@@ -93,6 +104,9 @@ export function createFakeMatch(options: FakeOptions, spec: MatchSpec, createdAt
     spec,
     createdAt,
     followUp: null,
+    settings: () => settings,
+    configure,
+    kick,
     join,
     view,
     start,
@@ -100,7 +114,7 @@ export function createFakeMatch(options: FakeOptions, spec: MatchSpec, createdAt
     react,
     listing,
     historyItem,
-    botRematchDue: (now) => role !== null && match.followUp === null && finishedSeenAt !== null && now - finishedSeenAt >= BOT_REMATCH_AFTER_MS,
+    botRematchDue: (now) => spec.host !== null && role !== null && match.followUp === null && finishedSeenAt !== null && now - finishedSeenAt >= BOT_REMATCH_AFTER_MS,
   };
 
   function startOf(now: number): number | null {
@@ -124,7 +138,7 @@ export function createFakeMatch(options: FakeOptions, spec: MatchSpec, createdAt
   }
 
   function joinedBots(now: number, started: number | null): { bot: Bot; index: number }[] {
-    return roster.flatMap((bot, index) => (started !== null || now >= createdAt + bot.joinsAfterMs ? [{ bot, index }] : []));
+    return roster.flatMap((bot, index) => (!kicked.has(botId(index)) && (started !== null || now >= createdAt + bot.joinsAfterMs) ? [{ bot, index }] : []));
   }
 
   function watchers(now: number, started: number | null): string[] {
@@ -153,8 +167,12 @@ export function createFakeMatch(options: FakeOptions, spec: MatchSpec, createdAt
       .map(({ id, name, emoji }) => ({ id, name, emoji }));
   }
 
-  function lobbyPlayer(bot: Bot): Player {
-    return { name: bot.name, you: false, host: bot === spec.host, status: "IN_PROGRESS", marks: [], letters: null, attempts: 0, solvedInMs: null, place: null, typed: 0, draft: null };
+  function botId(index: number): string {
+    return `bot-${index}`;
+  }
+
+  function lobbyPlayer(bot: Bot, index: number): Player {
+    return { id: botId(index), name: bot.name, you: false, host: bot === spec.host, status: "IN_PROGRESS", marks: [], letters: null, attempts: 0, solvedInMs: null, place: null, typed: 0, draft: null };
   }
 
   /** Players in join order: the simulated host first when there is one, then you, then the rest. */
@@ -169,8 +187,8 @@ export function createFakeMatch(options: FakeOptions, spec: MatchSpec, createdAt
   }
 
   function isFinished(now: number, started: number, botsDone: boolean): boolean {
-    const iAmDone = role !== "PLAYER" || boardOf(mine, answer, "never").status !== "IN_PROGRESS";
-    return now - started >= limitMs || (iAmDone && botsDone);
+    const iAmDone = role !== "PLAYER" || boardOf(mine, answer, "never", settings.maxAttempts).status !== "IN_PROGRESS";
+    return now - started >= limitMs() || (iAmDone && botsDone);
   }
 
   function view(now: number): MatchView {
@@ -182,25 +200,32 @@ export function createFakeMatch(options: FakeOptions, spec: MatchSpec, createdAt
       code: spec.code,
       youAreHost: role === "PLAYER" && spec.host === null,
       maxPlayers: MAX_PLAYERS,
-      timeLimitSeconds: options.limitSeconds,
+      timeLimitSeconds: settings.limitSeconds,
+      maxAttempts: settings.maxAttempts,
       spectators: spectatorList(now, started),
       reactions: recentReactions(now),
       rematch: match.followUp,
     };
 
     if (started === null) {
-      const you: Player = { name: YOU, you: true, host: spec.host === null, status: "IN_PROGRESS", marks: [], letters: [], attempts: 0, solvedInMs: null, place: null, typed: 0, draft: null };
-      return { ...base, status: "LOBBY", role: "PLAYER", you: null, answer: null, players: inJoinOrder(you, joined.map(({ bot }) => lobbyPlayer(bot))) };
+      const you: Player = { id: "me", name: YOU, you: true, host: spec.host === null, status: "IN_PROGRESS", marks: [], letters: [], attempts: 0, solvedInMs: null, place: null, typed: 0, draft: null };
+      return { ...base, status: "LOBBY", role: "PLAYER", you: null, answer: null, players: inJoinOrder(you, joined.map(({ bot, index }) => lobbyPlayer(bot, index))) };
     }
 
-    const elapsed = Math.min(now - started, limitMs);
-    const progress = joined.map(({ bot, index }) => ({ bot, ...botProgress(bot, index + 1, elapsed, answer), typing: botDraft(bot, index + 1, elapsed, answer) }));
+    const elapsed = Math.min(now - started, limitMs());
+    const progress = joined.map(({ bot, index }) => ({
+      bot,
+      index,
+      ...botProgress(bot, index + 1, elapsed, answer, settings.maxAttempts),
+      typing: botDraft(bot, index + 1, elapsed, answer, settings.maxAttempts),
+    }));
     const finished = isFinished(now, started, progress.every((entry) => entry.status !== "IN_PROGRESS"));
     if (finished) finishedSeenAt ??= now;
-    const myBoard = boardOf(mine, answer, "when-over");
+    const myBoard = boardOf(mine, answer, "when-over", settings.maxAttempts);
     const sees = finished || role === "SPECTATOR" || myBoard.status !== "IN_PROGRESS";
     const others = progress.map(
-      ({ bot, attempts, status, doneAtMs, typing }): Player => ({
+      ({ bot, index, attempts, status, doneAtMs, typing }): Player => ({
+        id: botId(index),
         name: bot.name,
         you: false,
         host: bot === spec.host,
@@ -215,7 +240,7 @@ export function createFakeMatch(options: FakeOptions, spec: MatchSpec, createdAt
       }),
     );
     const shownAnswer = sees ? answerView : null;
-    const remainingMs = limitMs - (now - started);
+    const remainingMs = limitMs() - (now - started);
 
     if (role === "SPECTATOR") {
       const players = inJoinOrder(null, others);
@@ -224,6 +249,7 @@ export function createFakeMatch(options: FakeOptions, spec: MatchSpec, createdAt
         : { ...base, status: "PLAYING", role, you: null, answer: answerView, remainingMs, players };
     }
     const you: Player = {
+      id: "me",
       name: YOU,
       you: true,
       host: spec.host === null,
@@ -238,7 +264,7 @@ export function createFakeMatch(options: FakeOptions, spec: MatchSpec, createdAt
     };
     const players = inJoinOrder(you, others);
     return finished
-      ? { ...base, status: "FINISHED", role, you: { ...boardOf(mine, answer, "always"), answer: answerView }, answer: answerView, players: ranked(players) }
+      ? { ...base, status: "FINISHED", role, you: { ...boardOf(mine, answer, "always", settings.maxAttempts), answer: answerView }, answer: answerView, players: ranked(players) }
       : { ...base, status: "PLAYING", role, you: myBoard, answer: shownAnswer, remainingMs, players };
   }
 
@@ -248,9 +274,31 @@ export function createFakeMatch(options: FakeOptions, spec: MatchSpec, createdAt
     joinedAt = now;
   }
 
+  /** The lobby you host, or why there is none. */
+  function requireLobbyHost(now: number): void {
+    if (spec.host !== null) throw new ApiError(403, "NOT_HOST", "Ezt csak a házigazda teheti meg.");
+    if (startOf(now) !== null) throw new ApiError(409, "MATCH_STARTED", "A játék már elkezdődött.");
+  }
+
   function start(now: number): MatchView {
-    if (spec.host !== null) throw new ApiError(403, "NOT_HOST", "Csak a házigazda indíthatja a játékot.");
+    if (spec.host !== null) throw new ApiError(403, "NOT_HOST", "Ezt csak a házigazda teheti meg.");
     startedByYou ??= now;
+    return view(now);
+  }
+
+  function configure(limitSeconds: number, maxAttempts: number, now: number): MatchView {
+    requireLobbyHost(now);
+    if (limitSeconds % 60 !== 0 || limitSeconds < 60 || limitSeconds > 1800 || maxAttempts < 3 || maxAttempts > 10) {
+      throw new ApiError(422, "INVALID_SETTINGS", "Érvénytelen beállítás.");
+    }
+    settings = { limitSeconds, maxAttempts };
+    return view(now);
+  }
+
+  function kick(playerId: string, now: number): MatchView {
+    requireLobbyHost(now);
+    if (playerId === "me") throw new ApiError(422, "CANNOT_KICK_HOST", "A házigazdát nem lehet kirúgni.");
+    kicked.add(playerId);
     return view(now);
   }
 
@@ -278,7 +326,7 @@ export function createFakeMatch(options: FakeOptions, spec: MatchSpec, createdAt
   function listing(now: number): OpenMatch | null {
     const started = startOf(now);
     const joined = joinedBots(now, started);
-    if (started !== null && isFinished(now, started, joined.every(({ bot, index }) => botProgress(bot, index + 1, Math.min(now - started, limitMs), answer).status !== "IN_PROGRESS"))) return null;
+    if (started !== null && isFinished(now, started, joined.every(({ bot, index }) => botProgress(bot, index + 1, Math.min(now - started, limitMs()), answer, settings.maxAttempts).status !== "IN_PROGRESS"))) return null;
     return {
       code: spec.code,
       hostName: spec.host?.name ?? YOU,

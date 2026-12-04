@@ -39,6 +39,7 @@ function pastMatch(index: number, now: number): PastMatch {
   const players = everyone.map((bot, seed): Player => {
     const progress = botProgress(bot, index * 10 + seed + 1, 600_000, answer);
     return {
+      id: String(seed + 1),
       name: bot.name,
       you: bot === me,
       host: seed === 0,
@@ -63,6 +64,7 @@ function pastMatch(index: number, now: number): PastMatch {
     role: "PLAYER",
     youAreHost: true,
     maxPlayers: 10,
+    maxAttempts: MAX_ATTEMPTS,
     timeLimitSeconds: 600,
     you: { ...boardOf(myAttempts, answer, "always"), answer: answerView },
     answer: answerView,

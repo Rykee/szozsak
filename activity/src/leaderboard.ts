@@ -68,12 +68,12 @@ export function formatAverage(average: number): string {
 }
 
 export function dailyRowText(entry: DailyEntry): LeaderboardRowText {
-  const parts = [`${entry.played} napból`];
-  if (entry.averageAttempts !== null) parts.push(`átlag ${formatAverage(entry.averageAttempts)} tipp`);
+  const parts = [`${entry.played} nap`];
+  if (entry.averageAttempts !== null) parts.push(`átl. ${formatAverage(entry.averageAttempts)} tipp`);
   if (entry.currentStreak > 0) parts.push(`🔥 ${entry.currentStreak}`);
-  return { place: `${entry.place}.`, name: entry.name, detail: parts.join(" · "), score: String(entry.wins), scoreLabel: "győzelem" };
+  return { place: `${entry.place}.`, name: entry.name, detail: parts.join(" · "), score: String(entry.wins), scoreLabel: "megfejtés" };
 }
 
 export function matchRowText(entry: MatchEntry): LeaderboardRowText {
-  return { place: `${entry.place}.`, name: entry.name, detail: `${entry.played} játékból`, score: String(entry.wins), scoreLabel: "győzelem" };
+  return { place: `${entry.place}.`, name: entry.name, detail: `${entry.played} játék`, score: String(entry.wins), scoreLabel: "győzelem" };
 }

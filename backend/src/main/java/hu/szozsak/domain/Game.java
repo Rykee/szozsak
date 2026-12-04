@@ -3,15 +3,19 @@ package hu.szozsak.domain;
 import java.util.ArrayList;
 import java.util.List;
 
-/** One player's game of one puzzle. The status is derived from the attempts. */
-public record Game(Word answer, List<Attempt> attempts) {
+/** One player's game of one puzzle. The status is derived from the attempts and the attempt limit. */
+public record Game(Word answer, List<Attempt> attempts, int maxAttempts) {
 
+	/** The daily puzzle's attempt limit, and a match's unless its host picks another. */
 	public static final int MAX_ATTEMPTS = 6;
 
 	public Game {
 		attempts = List.copyOf(attempts);
-		if (attempts.size() > MAX_ATTEMPTS) {
-			throw new IllegalArgumentException("A game has at most " + MAX_ATTEMPTS + " attempts.");
+		if (maxAttempts < 1) {
+			throw new IllegalArgumentException("A game allows at least one attempt.");
+		}
+		if (attempts.size() > maxAttempts) {
+			throw new IllegalArgumentException("A game has at most " + maxAttempts + " attempts.");
 		}
 		for (int i = 0; i < attempts.size() - 1; i++) {
 			if (attempts.get(i).feedback().solved()) {
@@ -20,13 +24,26 @@ public record Game(Word answer, List<Attempt> attempts) {
 		}
 	}
 
+	public Game(Word answer, List<Attempt> attempts) {
+		this(answer, attempts, MAX_ATTEMPTS);
+	}
+
 	public static Game start(Word answer) {
-		return new Game(answer, List.of());
+		return start(answer, MAX_ATTEMPTS);
+	}
+
+	public static Game start(Word answer, int maxAttempts) {
+		return new Game(answer, List.of(), maxAttempts);
 	}
 
 	/** Rebuilds a game from the guesses stored so far, oldest first. */
 	public static Game replay(Word answer, List<Word> guesses) {
-		Game game = start(answer);
+		return replay(answer, guesses, MAX_ATTEMPTS);
+	}
+
+	/** Rebuilds a game with the given attempt limit from the guesses stored so far, oldest first. */
+	public static Game replay(Word answer, List<Word> guesses, int maxAttempts) {
+		Game game = start(answer, maxAttempts);
 		for (Word guess : guesses) {
 			game = game.with(game.play(guess));
 		}
@@ -37,11 +54,11 @@ public record Game(Word answer, List<Attempt> attempts) {
 		if (!attempts.isEmpty() && attempts.getLast().feedback().solved()) {
 			return GameStatus.WON;
 		}
-		return attempts.size() == MAX_ATTEMPTS ? GameStatus.LOST : GameStatus.IN_PROGRESS;
+		return attempts.size() == maxAttempts ? GameStatus.LOST : GameStatus.IN_PROGRESS;
 	}
 
 	public int attemptsLeft() {
-		return status() == GameStatus.IN_PROGRESS ? MAX_ATTEMPTS - attempts.size() : 0;
+		return status() == GameStatus.IN_PROGRESS ? maxAttempts - attempts.size() : 0;
 	}
 
 	/** Scores the guess as the next attempt. The caller stores the attempt. */
@@ -56,6 +73,6 @@ public record Game(Word answer, List<Attempt> attempts) {
 	public Game with(Attempt attempt) {
 		var next = new ArrayList<>(attempts);
 		next.add(attempt);
-		return new Game(answer, next);
+		return new Game(answer, next, maxAttempts);
 	}
 }

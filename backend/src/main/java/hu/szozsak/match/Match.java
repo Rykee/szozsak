@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /**
@@ -18,7 +19,7 @@ import java.util.stream.Stream;
  * watch, both in join order. The status and the ranking are derived from the entries, the start and
  * the clock, never stored.
  */
-public record Match(MatchCode code, Word answer, PlayerId host, Instant startedAt, Duration timeLimit,
+public record Match(MatchCode code, Word answer, PlayerId host, Instant startedAt, MatchSettings settings,
 		List<Entry> entries, List<Spectator> spectators) {
 
 	/** Someone who joined after the start to watch. Spectators do not play and are not ranked. */
@@ -47,9 +48,6 @@ public record Match(MatchCode code, Word answer, PlayerId host, Instant startedA
 	public Match {
 		entries = List.copyOf(entries);
 		spectators = List.copyOf(spectators);
-		if (timeLimit.isNegative() || timeLimit.isZero()) {
-			throw new IllegalArgumentException("The time limit must be positive.");
-		}
 		if (entries.stream().noneMatch(entry -> entry.id().equals(host))) {
 			throw new IllegalArgumentException("The host plays in the match.");
 		}
@@ -67,6 +65,9 @@ public record Match(MatchCode code, Word answer, PlayerId host, Instant startedA
 			if (!entry.game().answer().equals(answer)) {
 				throw new IllegalArgumentException("Every board has the match's answer.");
 			}
+			if (entry.game().maxAttempts() != settings.maxAttempts()) {
+				throw new IllegalArgumentException("Every board has the match's attempt limit.");
+			}
 			if (startedAt == null && !entry.attemptTimes().isEmpty()) {
 				throw new IllegalArgumentException("Nobody plays before the start.");
 			}
@@ -78,7 +79,7 @@ public record Match(MatchCode code, Word answer, PlayerId host, Instant startedA
 			return MatchStatus.LOBBY;
 		}
 		boolean everyoneDone = entries.stream().noneMatch(entry -> entry.game().status() == GameStatus.IN_PROGRESS);
-		boolean timeUp = !now.isBefore(startedAt.plus(timeLimit));
+		boolean timeUp = !now.isBefore(startedAt.plus(settings.timeLimit()));
 		return everyoneDone || timeUp ? MatchStatus.FINISHED : MatchStatus.PLAYING;
 	}
 
@@ -87,8 +88,19 @@ public record Match(MatchCode code, Word answer, PlayerId host, Instant startedA
 		return switch (status(now)) {
 			case LOBBY -> Optional.empty();
 			case FINISHED -> Optional.of(Duration.ZERO);
-			case PLAYING -> Optional.of(Duration.between(now, startedAt.plus(timeLimit)));
+			case PLAYING -> Optional.of(Duration.between(now, startedAt.plus(settings.timeLimit())));
 		};
+	}
+
+	/**
+	 * Who takes over as host when the host is gone: the player who joined first among those still here.
+	 * Empty while the host is here, or when no other player is.
+	 */
+	public Optional<PlayerId> successor(Predicate<PlayerId> here) {
+		if (here.test(host)) {
+			return Optional.empty();
+		}
+		return entries.stream().map(Entry::id).filter(id -> !id.equals(host)).filter(here).findFirst();
 	}
 
 	public Optional<Entry> entry(PlayerId player) {

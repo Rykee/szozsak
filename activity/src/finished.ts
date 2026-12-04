@@ -4,10 +4,15 @@ import { type BackLink, renderFocusedBoard } from "./focus-view";
 import type { FinishedView } from "./match";
 import { type Focus, isWinner, OVERVIEW, rankingRows, resultHeadline, shownBoard, spectatorsLine, winnersLine } from "./match-logic";
 
-/** Playing again with the same people: start the follow-up match, or join the one somebody started. */
+/**
+ * Playing again with the same people. The host starts the follow-up. Anyone else who asks waits for the
+ * host and joins once the follow-up exists.
+ */
 export type RematchActions = {
   /** A request is in flight. */
   busy: boolean;
+  /** You asked to play again and the host has not started the follow-up yet. */
+  waiting: boolean;
   /** Why the last request failed, or an empty string. */
   error: string;
   create: () => void;
@@ -26,7 +31,9 @@ export type ResultsActions = {
 function renderRematch(view: FinishedView, rematch: RematchActions): HTMLElement {
   const panel = el("div", "rematch");
   const offer = view.rematch;
-  if (offer === null) {
+  if (offer === null && rematch.waiting) {
+    panel.append(el("p", "rematch-offer", "Várakozás a házigazdára…"));
+  } else if (offer === null) {
     const again = button(rematch.busy ? "Új kör…" : "Új kör", "primary", rematch.create);
     again.disabled = rematch.busy;
     panel.append(again);

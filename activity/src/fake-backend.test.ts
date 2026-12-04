@@ -173,15 +173,67 @@ describe("play again", () => {
     expect(first.code).not.toBe("K7M2Q");
   });
 
-  it("has a simulated player start a follow-up a while after the results, which you can join", async () => {
+  it("keeps the settings in the follow-up", async () => {
     const backend = setUp();
-    await finishedMatch(backend);
-    expect(onTheWire(await backend.matchView("K7M2Q")).rematch).toBeNull();
+    await backend.createMatch(null);
+    await backend.configureMatch("K7M2Q", 120, 4);
+    await backend.startMatch("K7M2Q");
+    vi.advanceTimersByTime(121_000);
+    await backend.matchView("K7M2Q");
+    expect(onTheWire(await backend.rematch("K7M2Q"))).toMatchObject({ timeLimitSeconds: 120, maxAttempts: 4 });
+  });
+
+  it("has you wait for a simulated host, who starts the follow-up a while after the results", async () => {
+    const backend = setUp();
+    await backend.joinMatch("ABCDE");
+    vi.advanceTimersByTime(120_000);
+    expect(onTheWire(await backend.matchView("ABCDE")).status).toBe("FINISHED");
+    expect((await rejection(backend.rematch("ABCDE"))).code).toBe("WAITING_FOR_HOST");
     vi.advanceTimersByTime(11_000);
-    const view = onTheWire(await backend.matchView("K7M2Q"));
-    expect(view.rematch).toMatchObject({ hostName: "Zsófi" });
-    const joined = onTheWire(await backend.joinMatch(view.rematch?.code ?? ""));
-    expect(joined).toMatchObject({ status: "LOBBY", role: "PLAYER", youAreHost: false });
+    const view = onTheWire(await backend.matchView("ABCDE"));
+    expect(view.rematch).toMatchObject({ hostName: "Márton" });
+    const joined = onTheWire(await backend.rematch("ABCDE"));
+    expect(joined).toMatchObject({ code: view.rematch?.code, status: "LOBBY", role: "PLAYER", youAreHost: false });
+  });
+});
+
+describe("host controls", () => {
+  it("lets the host set the time limit and guesses, which the board and the clock follow", async () => {
+    const backend = setUp();
+    await backend.createMatch(null);
+    expect(onTheWire(await backend.configureMatch("K7M2Q", 180, 3))).toMatchObject({ timeLimitSeconds: 180, maxAttempts: 3 });
+    const started = onTheWire(await backend.startMatch("K7M2Q"));
+    expect(started).toMatchObject({ status: "PLAYING", remainingMs: 180_000, you: { maxAttempts: 3, attemptsLeft: 3 } });
+    expect((await rejection(backend.configureMatch("K7M2Q", 120, 4))).code).toBe("MATCH_STARTED");
+  });
+
+  it("refuses settings outside the choices", async () => {
+    const backend = setUp();
+    await backend.createMatch(null);
+    for (const [seconds, guesses] of [[90, 6], [0, 6], [600, 2], [600, 11]] as const) {
+      expect((await rejection(backend.configureMatch("K7M2Q", seconds, guesses))).code).toBe("INVALID_SETTINGS");
+    }
+  });
+
+  it("lets the host kick a player from the lobby, who stays out", async () => {
+    const backend = setUp();
+    await backend.createMatch(null);
+    vi.advanceTimersByTime(4000);
+    const lobby = onTheWire(await backend.matchView("K7M2Q"));
+    const zsofi = lobby.players.find((player) => player.name === "Zsófi");
+    expect(zsofi).toBeDefined();
+    const after = onTheWire(await backend.kickPlayer("K7M2Q", zsofi?.id ?? ""));
+    expect(after.players.map((player) => player.name)).not.toContain("Zsófi");
+    expect((await rejection(backend.kickPlayer("K7M2Q", "me"))).code).toBe("CANNOT_KICK_HOST");
+    await backend.startMatch("K7M2Q");
+    expect(onTheWire(await backend.matchView("K7M2Q")).players.map((player) => player.name)).not.toContain("Zsófi");
+  });
+
+  it("does not let a guest change a lobby somebody else hosts", async () => {
+    const backend = setUp();
+    await backend.joinMatch("ABCDE");
+    expect((await rejection(backend.configureMatch("ABCDE", 120, 4))).code).toBe("NOT_HOST");
+    expect((await rejection(backend.kickPlayer("ABCDE", "bot-1"))).code).toBe("NOT_HOST");
   });
 });
 

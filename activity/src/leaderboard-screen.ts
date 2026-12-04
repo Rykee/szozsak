@@ -73,8 +73,8 @@ const TAB_LABELS: Record<LeaderboardTab, string> = { daily: "Napi", matches: "T�
 /** Everyone's records in two tabs, each loaded when first shown. */
 export function startLeaderboard(root: HTMLElement, initialTab: LeaderboardTab, services: LeaderboardServices, signal: AbortSignal): void {
   const boards: Record<LeaderboardTab, Board> = {
-    daily: createBoard(services.daily, dailyRowText, "Még senki nem fejezett be napi feladványt.", "Több megfejtett nap, azonos számnál kevesebb tipp áll elöl.", signal),
-    matches: createBoard(services.matches, matchRowText, "Még nincs befejezett többjátékos játék.", "Az első hely számít győzelemnek, legalább kétfős játékban. Azonos számnál a kevesebb játék áll elöl.", signal),
+    daily: createBoard(services.daily, dailyRowText, "Még senki nem fejezett be napi feladványt.", "Az áll előrébb, aki több napi feladványt fejtett meg. Egyenlő számnál az, aki átlagosan kevesebb tippből találta ki őket.", signal),
+    matches: createBoard(services.matches, matchRowText, "Még nincs befejezett többjátékos játék.", "Győzelemnek az első hely számít, ha legalább ketten játszottak. Egyenlő számú győzelemnél az áll előrébb, aki kevesebb játékból szerezte őket.", signal),
   };
 
   const tabs = el("div", "tabs");

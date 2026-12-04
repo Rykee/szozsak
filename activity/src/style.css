@@ -370,6 +370,12 @@ h1 {
 .player-name { flex: 1; min-width: 0; overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .badge { flex: none; color: var(--muted); font-size: 0.7rem; letter-spacing: 0.05em; text-transform: uppercase; }
 .badge--you { color: var(--green); }
+.lobby-settings { display: flex; flex-wrap: wrap; gap: 0.75rem; justify-content: center; }
+.lobby-setting { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.05em; text-align: left; text-transform: uppercase; }
+.lobby-select { min-width: 7.5rem; padding: 0.4rem 0.6rem; border: 1px solid var(--tile-filled-border); border-radius: 0.4rem; background: #1f2724; color: inherit; font: inherit; font-size: 1rem; letter-spacing: normal; text-transform: none; }
+.kick { flex: none; padding: 0.15rem 0.45rem; border: 1px solid transparent; border-radius: 0.3rem; background: none; color: var(--muted); font: inherit; font-size: 0.8rem; cursor: pointer; }
+.kick:hover, .kick:focus-visible { border-color: var(--tile-filled-border); color: inherit; }
+.kick--confirm { color: #e8a0a0; font-weight: 700; }
 
 /* A running match: the opponents' progress above the board on a narrow screen, beside it on a wide one. */
 .match-play { --extra-chrome: 7.8rem; }

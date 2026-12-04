@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -40,6 +41,10 @@ class MatchController {
 	record ReactionRequest(String emoji) {
 	}
 
+	/** What the host picks in the lobby. The time limit is whole minutes, given in seconds. */
+	record SettingsRequest(long timeLimitSeconds, int maxAttempts) {
+	}
+
 	/** The Discord Activity instance the match is created in. Both the body and the id are optional. */
 	record CreateRequest(@Size(max = 200) String instanceId) {
 	}
@@ -55,7 +60,7 @@ class MatchController {
 	 * letters of the row the player is typing, for everyone. {@code draft} is that row's letters, and like
 	 * the letters it is null until the viewer sees all.
 	 */
-	record PlayerView(String name, boolean you, boolean host, GameStatus status, List<List<Mark>> marks,
+	record PlayerView(String id, String name, boolean you, boolean host, GameStatus status, List<List<Mark>> marks,
 			List<List<String>> letters, int attempts, Long solvedInMs, Integer place, int typed, List<String> draft) {
 	}
 
@@ -68,10 +73,11 @@ class MatchController {
 
 	/**
 	 * The match as one member sees it. {@code you} is null in the lobby and for a spectator, who has no
-	 * board. {@code answer} is set when the viewer sees all.
+	 * board. {@code answer} is set when the viewer sees all. The time limit and the number of guesses are
+	 * the host's settings.
 	 */
 	record MatchView(String code, MatchStatus status, MatchRole role, boolean youAreHost, int maxPlayers,
-			long timeLimitSeconds, Long remainingMs, BoardView you, List<PlayerView> players,
+			long timeLimitSeconds, int maxAttempts, Long remainingMs, BoardView you, List<PlayerView> players,
 			List<SpectatorView> spectators, AnswerView answer, List<ReactionView> reactions, RematchView rematch) {
 	}
 
@@ -114,6 +120,23 @@ class MatchController {
 	MatchListings.HistoryPage history(@AuthenticationPrincipal Player user,
 			@RequestParam(required = false) String before) {
 		return listings.history(user.id(), before);
+	}
+
+	@PutMapping("/api/matches/{code}/settings")
+	MatchView configure(@AuthenticationPrincipal Player user, @PathVariable String code, @RequestBody SettingsRequest request) {
+		return view(matches.configure(user, code, MatchSettings.parse(request.timeLimitSeconds(), request.maxAttempts())), user);
+	}
+
+	@DeleteMapping("/api/matches/{code}/players/{player}")
+	MatchView kick(@AuthenticationPrincipal Player user, @PathVariable String code, @PathVariable String player) {
+		return view(matches.kick(user, code, player), user);
+	}
+
+	/** The caller left the match's screen. */
+	@PostMapping("/api/matches/{code}/leave")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	void leave(@AuthenticationPrincipal Player user, @PathVariable String code) {
+		matches.leave(user, code);
 	}
 
 	@GetMapping("/api/matches/{code}")
@@ -164,6 +187,7 @@ class MatchController {
 			boolean you = entry.id().equals(caller.id());
 			List<String> draft = snapshot.drafts().getOrDefault(entry.id(), List.of());
 			return new PlayerView(
+					String.valueOf(entry.id().value()),
 					entry.displayName(),
 					you,
 					entry.id().equals(match.host()),
@@ -188,7 +212,8 @@ class MatchController {
 				role,
 				match.host().equals(caller.id()),
 				matches.maxPlayers(),
-				match.timeLimit().toSeconds(),
+				match.settings().timeLimit().toSeconds(),
+				match.settings().maxAttempts(),
 				match.remaining(snapshot.now()).map(Duration::toMillis).orElse(null),
 				board,
 				players,
@@ -203,7 +228,7 @@ class MatchController {
 	private static BoardView board(Game game, AnswerView answer) {
 		return new BoardView(
 				Word.LENGTH,
-				Game.MAX_ATTEMPTS,
+				game.maxAttempts(),
 				game.status(),
 				game.attemptsLeft(),
 				game.attempts().stream().map(AttemptView::of).toList(),

@@ -37,11 +37,11 @@ describe("leaderboards", () => {
     expect(dailyRowText({ place: 2, name: "Bence", you: false, wins: 38, played: 40, averageAttempts: 3.92, currentStreak: 4 })).toEqual({
       place: "2.",
       name: "Bence",
-      detail: "40 napból · átlag 3,9 tipp · 🔥 4",
+      detail: "40 nap · átl. 3,9 tipp · 🔥 4",
       score: "38",
-      scoreLabel: "győzelem",
+      scoreLabel: "megfejtés",
     });
-    expect(dailyRowText({ place: 4, name: "Tamás", you: false, wins: 0, played: 2, averageAttempts: null, currentStreak: 0 }).detail).toBe("2 napból");
-    expect(matchRowText({ place: 1, name: "Kata", you: false, wins: 5, played: 9 }).detail).toBe("9 játékból");
+    expect(dailyRowText({ place: 4, name: "Tamás", you: false, wins: 0, played: 2, averageAttempts: null, currentStreak: 0 }).detail).toBe("2 nap");
+    expect(matchRowText({ place: 1, name: "Kata", you: false, wins: 5, played: 9 }).detail).toBe("9 játék");
   });
 });

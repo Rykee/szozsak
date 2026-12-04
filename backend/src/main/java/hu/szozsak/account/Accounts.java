@@ -77,6 +77,7 @@ public class Accounts {
 	@Transactional
 	void delete(PlayerId player) {
 		jdbc.sql("delete from attempt where player_id = :id").param("id", player.value()).update();
+		jdbc.sql("delete from match_kick where player_id = :id").param("id", player.value()).update();
 		jdbc.sql("update match_player set display_name = :name where player_id = :id")
 				.param("name", DELETED_NAME).param("id", player.value()).update();
 		jdbc.sql("update match_spectator set display_name = :name where player_id = :id")

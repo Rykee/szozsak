@@ -66,8 +66,17 @@ export type Backend = {
   instanceMatches: (instanceId: string) => Promise<OpenMatch[]>;
   /** Sends one of the reaction emoji to everyone in the match. */
   react: (code: string, emoji: string) => Promise<MatchView>;
-  /** Starts the follow-up of a finished match, or joins the one somebody already started. Returns the follow-up. */
+  /**
+   * Starts the follow-up of a finished match as its host, or joins the one the host started. Anyone else
+   * is refused with WAITING_FOR_HOST until the host has started it. Returns the follow-up.
+   */
   rematch: (code: string) => Promise<MatchView>;
+  /** The host sets the lobby's time limit, in whole minutes given as seconds, and the number of guesses. */
+  configureMatch: (code: string, timeLimitSeconds: number, maxAttempts: number) => Promise<MatchView>;
+  /** The host removes a player from the lobby. They cannot come back to this match. */
+  kickPlayer: (code: string, playerId: string) => Promise<MatchView>;
+  /** Says you left the match's screen: you give up your lobby seat, and a host hands the host on. */
+  leaveMatch: (code: string) => Promise<void>;
   /** Finished matches the caller played, newest first. `before` is the last code of the previous page. */
   matchHistory: (before: string | null) => Promise<Page<MatchHistoryItem>>;
   /** Past daily puzzles the caller played, newest first. `before` is the last puzzle number of the previous page. */
@@ -99,6 +108,9 @@ export const loggedOut: Backend = (() => {
     instanceMatches: refuse,
     react: refuse,
     rematch: refuse,
+    configureMatch: refuse,
+    kickPlayer: refuse,
+    leaveMatch: refuse,
     matchHistory: refuse,
     dailyHistory: refuse,
     dailyLeaderboard: refuse,
@@ -152,6 +164,12 @@ export function httpBackend(session: string, onSignedOut: () => void = () => und
     instanceMatches: async (instanceId) => parseOpenMatches(await get(`/api/matches?instance=${encodeURIComponent(instanceId)}`)),
     react: async (code, emoji) => parseMatchView(await post(matchPath(code, "/reactions"), { emoji })),
     rematch: async (code) => parseMatchView(await post(matchPath(code, "/rematch"))),
+    configureMatch: async (code, timeLimitSeconds, maxAttempts) => parseMatchView(await send("PUT", matchPath(code, "/settings"), { timeLimitSeconds, maxAttempts })),
+    kickPlayer: async (code, playerId) => parseMatchView(await send("DELETE", matchPath(code, `/players/${encodeURIComponent(playerId)}`))),
+    leaveMatch: async (code) => {
+      // keepalive lets the request finish when leaving the screen also leaves the page.
+      await signedIn(matchPath(code, "/leave"), { method: "POST", headers: authorization, keepalive: true });
+    },
     matchHistory: async (before) => parseMatchHistory(await get(`/api/matches/history?before=${encodeURIComponent(before ?? "")}`)),
     dailyHistory: async (before) => parseDailyHistory(await get(`/api/puzzle/history?before=${before ?? ""}`)),
     dailyLeaderboard: async () => parseDailyStandings(await get("/api/leaderboard/daily")),
