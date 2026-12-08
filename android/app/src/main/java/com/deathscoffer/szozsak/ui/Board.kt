@@ -9,8 +9,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.gestures.rememberTransformableState
-import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
@@ -158,17 +163,40 @@ class BoardZoom(private val store: Store) {
     var scale by mutableFloatStateOf(store.zoom)
         private set
 
-    fun set(next: Float) {
-        scale = next
-        store.zoom = next
+    /** The largest scale the board has room for, which the board reports as it measures. */
+    var max by mutableFloatStateOf(1f)
+
+    /** Applies one step of a pinch, within the sizes the board can take. */
+    fun pinch(change: Float) {
+        scale = (scale.coerceIn(1f, max) * change).coerceIn(1f, max)
+        store.zoom = scale
+    }
+}
+
+/**
+ * Catches a two-finger pinch anywhere in this area for the board's zoom. It sees each touch before the rows'
+ * scrolling does, and once a second finger is down the gesture is a pinch and the scrolling gets none of it, so
+ * a pinch never turns into a scroll. One finger is left alone, to scroll and to tap.
+ */
+fun Modifier.pinchToZoom(zoom: BoardZoom): Modifier = pointerInput(zoom) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.changes.count { it.pressed } >= 2) {
+                val change = event.calculateZoom()
+                if (change != 1f) zoom.pinch(change)
+                event.changes.forEach { it.consume() }
+            }
+        } while (event.changes.any { it.pressed })
     }
 }
 
 /**
  * The grid: played rows with their marks, then the row being typed, then empty rows. Tiles take the largest
- * size that fits the space given, so the board shrinks to stay above the phone's keyboard. With a `zoom`, a pinch
- * makes the tiles bigger, up to the width of the screen; the rows then scroll, and the row being typed (or the
- * one flipping over) stays in the middle.
+ * size that fits the space given, so the board shrinks to stay above the phone's keyboard. With a `zoom` (see
+ * pinchToZoom) the tiles grow up to the width of the screen; the rows then scroll, and the row being typed (or
+ * the one flipping over) stays in the middle.
  */
 @Composable
 fun BoardGrid(board: Board, current: Row, revealRow: Int?, shake: Int, modifier: Modifier = Modifier, zoom: BoardZoom? = null) {
@@ -179,6 +207,7 @@ fun BoardGrid(board: Board, current: Row, revealRow: Int?, shake: Int, modifier:
         val widthFit = (maxWidth - gap * (columns - 1)) / columns
         val fit = min(widthFit, (maxHeight - gap * (rows - 1)) / rows).coerceIn(14.dp, 62.dp)
         val maxScale = max(1f, widthFit.coerceAtMost(110.dp) / fit)
+        SideEffect { zoom?.max = maxScale }
         val scale = (zoom?.scale ?: 1f).coerceIn(1f, maxScale)
         val tile = fit * scale
         val viewport = maxHeight
@@ -190,7 +219,6 @@ fun BoardGrid(board: Board, current: Row, revealRow: Int?, shake: Int, modifier:
             val centered = rowTop - with(screen) { (viewport - tile).toPx() } / 2
             scroll.animateScrollTo(centered.toInt().coerceAtLeast(0))
         }
-        val pinch = rememberTransformableState { change, _, _ -> zoom?.set((scale * change).coerceIn(1f, maxScale)) }
         val shakeOffset = remember { Animatable(0f) }
         LaunchedEffect(shake) {
             if (shake > 0) {
@@ -200,9 +228,8 @@ fun BoardGrid(board: Board, current: Row, revealRow: Int?, shake: Int, modifier:
         Box(
             Modifier
                 .fillMaxSize()
-                // One finger scrolls the rows; only a pinch zooms.
-                .then(if (zoom != null) Modifier.transformable(pinch, canPan = { false }) else Modifier)
-                .verticalScroll(scroll),
+                .verticalScroll(scroll)
+                .testTag("board"),
         ) {
         Column(Modifier.heightIn(min = viewport).align(Alignment.Center), verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically)) {
             for (row in 0 until rows) {

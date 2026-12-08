@@ -214,7 +214,8 @@ fun PlayArea(state: PlayState, zoom: BoardZoom, modifier: Modifier = Modifier) {
     LaunchedEffect(state.playing) { if (!state.playing) closeKeyboard() }
     DisposableEffect(Unit) { onDispose { closeKeyboard() } }
 
-    Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+    // The pinch is caught over the whole play area, the slots around the board included, not just the tiles.
+    Column(modifier.fillMaxSize().pinchToZoom(zoom), horizontalAlignment = Alignment.CenterHorizontally) {
         // The slot above the board holds the egg's garland and the messages over it, so neither moves the board.
         Box(Modifier.fillMaxWidth().height(30.dp), contentAlignment = Alignment.Center) {
             state.egg?.let { egg -> Text(List(7) { egg.decor }.joinToString("  "), fontSize = 16.sp) }
