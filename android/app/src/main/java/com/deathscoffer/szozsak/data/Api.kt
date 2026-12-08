@@ -80,6 +80,10 @@ object Auth {
     suspend fun external(provider: Login, code: String, redirectUri: String, session: String?): String =
         parseSession(parseObject(request("POST", "/api/auth/${provider.name.lowercase()}", session, JSONObject().put("code", code).put("redirectUri", redirectUri))))
 
+    /** Signs in with an ID token from Google Play services: the same Google account as the website's Google login. */
+    suspend fun googleIdToken(idToken: String, session: String?): String =
+        parseSession(parseObject(request("POST", "/api/auth/google/id-token", session, JSONObject().put("idToken", idToken))))
+
     suspend fun register(username: String, password: String, session: String?): String =
         parseSession(parseObject(request("POST", "/api/auth/register", session, JSONObject().put("username", username).put("password", password))))
 

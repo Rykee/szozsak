@@ -2,6 +2,7 @@ package hu.szozsak.account;
 
 import java.time.Duration;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -11,7 +12,10 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
-/** Logs in with a Google account (OpenID Connect): the code becomes a token, the token reads the user's id and name. */
+/**
+ * Logs in with a Google account (OpenID Connect). The website sends a code, which becomes a token that reads the
+ * user's id and name. The Android app sends an ID token from Google Play services, which Google checks for us.
+ */
 @Component
 class GoogleLogin implements OAuthLogin {
 
@@ -21,15 +25,23 @@ class GoogleLogin implements OAuthLogin {
 	record UserInfo(String sub, String name, String given_name) {
 	}
 
+	/** What Google's tokeninfo says about a valid ID token. It refuses an expired or forged one outright. */
+	record TokenInfo(String aud, String iss, String sub, String name, String given_name) {
+	}
+
+	private static final Set<String> ISSUERS = Set.of("accounts.google.com", "https://accounts.google.com");
+
 	private final RestClient http;
 	private final String tokenUrl;
 	private final String userInfoUrl;
+	private final String tokenInfoUrl;
 	private final String clientId;
 	private final String clientSecret;
 
 	GoogleLogin(
 			@Value("${szozsak.google.token-url}") String tokenUrl,
 			@Value("${szozsak.google.userinfo-url}") String userInfoUrl,
+			@Value("${szozsak.google.tokeninfo-url}") String tokenInfoUrl,
 			@Value("${szozsak.google.client-id}") String clientId,
 			@Value("${szozsak.google.client-secret}") String clientSecret) {
 		var requestFactory = new JdkClientHttpRequestFactory();
@@ -37,6 +49,7 @@ class GoogleLogin implements OAuthLogin {
 		this.http = RestClient.builder().requestFactory(requestFactory).build();
 		this.tokenUrl = tokenUrl;
 		this.userInfoUrl = userInfoUrl;
+		this.tokenInfoUrl = tokenInfoUrl;
 		this.clientId = clientId;
 		this.clientSecret = clientSecret;
 	}
@@ -75,12 +88,33 @@ class GoogleLogin implements OAuthLogin {
 			if (user == null || user.sub() == null) {
 				throw new ProviderUnavailableException(Login.GOOGLE, null);
 			}
-			String name = user.given_name() != null && !user.given_name().isBlank() ? user.given_name() : user.name();
-			return new Grant(new ExternalProfile(Login.GOOGLE, user.sub(), name), token.access_token());
+			return new Grant(new ExternalProfile(Login.GOOGLE, user.sub(), nameOf(user.given_name(), user.name())), token.access_token());
 		} catch (HttpClientErrorException e) {
 			throw new InvalidCodeException();
 		} catch (RestClientException e) {
 			throw new ProviderUnavailableException(Login.GOOGLE, e);
 		}
+	}
+
+	/**
+	 * Reads who an ID token from the Android app belongs to. Only a token Google issued for our own client id
+	 * counts: the app asks Play services for one with the same client id the website uses.
+	 */
+	ExternalProfile verifyIdToken(String idToken) {
+		try {
+			TokenInfo info = http.get().uri(tokenInfoUrl + "?id_token={token}", idToken).retrieve().body(TokenInfo.class);
+			if (info == null || info.sub() == null || !clientId.equals(info.aud()) || !ISSUERS.contains(info.iss())) {
+				throw new InvalidCodeException();
+			}
+			return new ExternalProfile(Login.GOOGLE, info.sub(), nameOf(info.given_name(), info.name()));
+		} catch (HttpClientErrorException e) {
+			throw new InvalidCodeException();
+		} catch (RestClientException e) {
+			throw new ProviderUnavailableException(Login.GOOGLE, e);
+		}
+	}
+
+	private static String nameOf(String givenName, String name) {
+		return givenName != null && !givenName.isBlank() ? givenName : name;
 	}
 }

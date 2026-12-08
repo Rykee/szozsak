@@ -46,6 +46,7 @@ class AccountApiTest {
 		registry.add("szozsak.discord.api-base", PROVIDERS::baseUrl);
 		registry.add("szozsak.google.token-url", () -> PROVIDERS.baseUrl() + "/google/token");
 		registry.add("szozsak.google.userinfo-url", () -> PROVIDERS.baseUrl() + "/google/userinfo");
+		registry.add("szozsak.google.tokeninfo-url", () -> PROVIDERS.baseUrl() + "/google/tokeninfo");
 		registry.add("szozsak.facebook.graph-base", () -> PROVIDERS.baseUrl() + "/facebook");
 	}
 
@@ -193,6 +194,20 @@ class AccountApiTest {
 		assertThat(read(me, "$.name")).isEqualTo("Gábor");
 		assertThat(read(me, "$.logins")).isEqualTo(List.of("GOOGLE"));
 		assertThat(read(me, "$.username")).isNull();
+	}
+
+	@Test
+	void androidSignsInToTheSameGoogleAccountWithAnIdToken() {
+		String fromWebsite = session(post("/api/auth/google", null, code("google-code")));
+		String fromAndroid = session(post("/api/auth/google/id-token", null, "{\"idToken\": \"g-id-token\"}"));
+		assertThat(read(me(fromAndroid), "$.id")).isEqualTo(read(me(fromWebsite), "$.id"));
+		assertThat(read(me(fromAndroid), "$.name")).isEqualTo("Gábor");
+	}
+
+	@Test
+	void anIdTokenForAnotherAppOrAForgedOneIsRefused() {
+		assertError(post("/api/auth/google/id-token", null, "{\"idToken\": \"other-app-token\"}"), 400, "INVALID_CODE");
+		assertError(post("/api/auth/google/id-token", null, "{\"idToken\": \"forged\"}"), 400, "INVALID_CODE");
 	}
 
 	@Test

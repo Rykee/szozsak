@@ -31,6 +31,10 @@ class AuthController {
 	record CodeRequest(@NotBlank String code, String redirectUri) {
 	}
 
+	/** An ID token the Android app got from Google Play services. */
+	record IdTokenRequest(@NotBlank String idToken) {
+	}
+
 	record PasswordRequest(String username, String password) {
 	}
 
@@ -47,9 +51,11 @@ class AuthController {
 	private final AccountService accounts;
 	private final Map<Login, OAuthLogin> logins = new EnumMap<>(Login.class);
 	private final List<String> redirectUris;
+	private final GoogleLogin google;
 
-	AuthController(AccountService accounts, List<OAuthLogin> logins, @Value("${szozsak.auth.redirect-uris}") List<String> redirectUris) {
+	AuthController(AccountService accounts, List<OAuthLogin> logins, GoogleLogin google, @Value("${szozsak.auth.redirect-uris}") List<String> redirectUris) {
 		this.accounts = accounts;
+		this.google = google;
 		logins.forEach(login -> this.logins.put(login.provider(), login));
 		this.redirectUris = redirectUris;
 	}
@@ -78,6 +84,15 @@ class AuthController {
 		OAuthLogin.Grant grant = login.exchange(request.code(), request.redirectUri());
 		String session = accounts.signIn(grant.profile(), id(current)).session();
 		return new SessionView(session, kind == Login.DISCORD ? grant.accessToken() : null);
+	}
+
+	/** Google sign-in on Android, with no browser: the same Google account as the website's Google login. */
+	@PostMapping("/api/auth/google/id-token")
+	SessionView googleIdToken(@Valid @RequestBody IdTokenRequest request, @AuthenticationPrincipal Player current) {
+		if (google.clientId().isEmpty()) {
+			throw new AccountRejectedException(AccountRejectedException.Reason.LOGIN_NOT_AVAILABLE);
+		}
+		return new SessionView(accounts.signIn(google.verifyIdToken(request.idToken()), id(current)).session(), null);
 	}
 
 	@PostMapping("/api/auth/register")

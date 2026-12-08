@@ -5,6 +5,16 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -66,6 +76,7 @@ class AppModel(private val activity: Activity, val store: Store, val sound: Soun
     var backend by mutableStateOf<Backend?>(null)
         private set
     private var providers: Map<Login, String?>? = null
+    private val credentials = CredentialManager.create(activity)
 
     fun show(next: Screen) {
         screen = next
@@ -94,8 +105,8 @@ class AppModel(private val activity: Activity, val store: Store, val sound: Soun
         show(Screen.Message("Betöltés…", null))
         scope.launch {
             try {
-                var message = notice ?: finishLogin(link)
-                val session = store.session ?: Auth.guest()
+                val message = notice ?: finishLogin(link)
+                val session = store.session ?: firstSession()
                 use(session)
                 val match = link?.getQueryParameter("match")
                 when {
@@ -107,6 +118,47 @@ class AppModel(private val activity: Activity, val store: Store, val sound: Soun
                 show(Screen.Message(messageOf(error, "Nem sikerült betölteni a játékot. Próbáld újra később."), { start(link, notice) }))
             }
         }
+    }
+
+    /**
+     * The session of a phone that has none yet: a returning Google player is signed in by Play services, a new one
+     * is offered their Google accounts, and anyone who declines plays as a guest.
+     */
+    private suspend fun firstSession(): String {
+        val clientId = runCatching { providers()[Login.GOOGLE] }.getOrNull()
+        if (clientId != null) {
+            val idToken = googleIdToken(GetGoogleIdOption.Builder().setServerClientId(clientId).setFilterByAuthorizedAccounts(true).setAutoSelectEnabled(true).build())
+                ?: googleIdToken(GetGoogleIdOption.Builder().setServerClientId(clientId).setFilterByAuthorizedAccounts(false).build())
+            if (idToken != null) runCatching { Auth.googleIdToken(idToken, null) }.onSuccess { return it }
+        }
+        return Auth.guest()
+    }
+
+    /** Asks Play services for a Google ID token. Null when the player has no account to offer or declines. */
+    private suspend fun googleIdToken(option: androidx.credentials.CredentialOption): String? = try {
+        val credential = credentials.getCredential(activity, GetCredentialRequest.Builder().addCredentialOption(option).build()).credential
+        if (credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+            GoogleIdTokenCredential.createFrom(credential.data).idToken
+        } else {
+            null
+        }
+    } catch (error: NoCredentialException) {
+        null
+    } catch (error: GetCredentialCancellationException) {
+        null
+    }
+
+    /**
+     * The account screen's Google button: Play services' account sheet, then a sign-in that adds Google to this
+     * account, or moves a guest's results into the Google account they already have. Throws to show why it failed.
+     */
+    suspend fun signInWithGoogle(clientId: String) {
+        val idToken = try {
+            googleIdToken(GetSignInWithGoogleOption.Builder(clientId).build())
+        } catch (error: GetCredentialException) {
+            throw ApiError(0, "GOOGLE_UNAVAILABLE", "A Google-bejelentkezés most nem érhető el ezen a telefonon.")
+        } ?: return
+        signedIn(Auth.googleIdToken(idToken, store.session))
     }
 
     /** A link that reaches the running app: a provider login coming back, or a match invite. */
@@ -160,6 +212,8 @@ class AppModel(private val activity: Activity, val store: Store, val sound: Soun
     fun signOut() {
         val old = store.session
         if (old != null) scope.launch { runCatching { Auth.logOut(old) } }
+        // Play services would otherwise sign the same Google account straight back in.
+        scope.launch { runCatching { credentials.clearCredentialState(ClearCredentialStateRequest()) } }
         store.session = null
         backend = null
         start(null)

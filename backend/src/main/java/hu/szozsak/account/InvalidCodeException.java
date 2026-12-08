@@ -1,6 +1,6 @@
 package hu.szozsak.account;
 
-/** The login provider refused the authorization code: used, expired, or issued for another redirect. */
+/** The login provider refused the authorization code or ID token: used, expired, or issued for another redirect or app. */
 public final class InvalidCodeException extends RuntimeException {
 
 	public InvalidCodeException() {

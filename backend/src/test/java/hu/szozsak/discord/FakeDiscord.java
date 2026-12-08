@@ -17,7 +17,8 @@ import javax.crypto.spec.SecretKeySpec;
  * <li>Discord (the root): the Activity's code "good-code" (no redirect) and the website's "web-code"
  * (redirect https://szozsak.example/) exchange for "good-token", user 80351110224678912 with only a
  * username, "tester". Code "broken-code" makes Discord answer 500.</li>
- * <li>Google (/google): "google-code" for "g-token", user "g-123", given name "Gábor".</li>
+ * <li>Google (/google): "google-code" for "g-token", user "g-123", given name "Gábor". Its tokeninfo knows the ID
+ * token "g-id-token" as that user, issued for "g-client", and "other-app-token" as issued for another app.</li>
  * <li>Facebook (/facebook): "fb-code" for "fb-token", user "fb-1", "Fanni Facebook". /me demands the right
  * appsecret_proof.</li>
  * </ul>
@@ -56,6 +57,12 @@ public final class FakeDiscord {
 		server.createContext("/google/userinfo", exchange -> {
 			boolean ok = "Bearer g-token".equals(exchange.getRequestHeaders().getFirst("Authorization"));
 			respond(exchange, ok ? 200 : 401, ok ? "{\"sub\":\"g-123\",\"name\":\"Gábor Google\",\"given_name\":\"Gábor\"}" : "{}");
+		});
+		server.createContext("/google/tokeninfo", exchange -> {
+			String query = query(exchange);
+			String audience = query.contains("id_token=g-id-token") ? "g-client" : query.contains("id_token=other-app-token") ? "other-client" : null;
+			respond(exchange, audience == null ? 400 : 200, audience == null ? "{\"error\":\"invalid_token\"}"
+					: "{\"aud\":\"" + audience + "\",\"iss\":\"https://accounts.google.com\",\"sub\":\"g-123\",\"name\":\"Gábor Google\",\"given_name\":\"Gábor\"}");
 		});
 		server.createContext("/facebook/oauth/access_token", exchange -> {
 			String query = query(exchange);

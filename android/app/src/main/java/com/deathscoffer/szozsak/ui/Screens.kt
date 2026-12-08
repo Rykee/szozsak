@@ -506,9 +506,17 @@ private fun AccountBody(app: AppModel, me: Me, providers: Map<Login, String?>, o
     val missing = EXTERNAL_LOGINS.filter { providers[it] != null && it !in me.logins }
     if (missing.isNotEmpty()) {
         SubHeading(if (me.guest) "Bejelentkezés más fiókkal" else "Másik bejelentkezési mód hozzáadása")
+        // Google signs in through Play services on the phone; the others through their page in the browser.
+        val (google, signIn) = rememberRunner()
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (login in missing) SecondaryButton(login.label, Modifier.weight(1f)) { app.startExternal(login, providers.getValue(login)!!) }
+            for (login in missing) {
+                SecondaryButton(login.label, Modifier.weight(1f), enabled = !google.running) {
+                    val clientId = providers.getValue(login)!!
+                    if (login == Login.GOOGLE) signIn { app.signInWithGoogle(clientId) } else app.startExternal(login, clientId)
+                }
+            }
         }
+        ErrorText(google.error)
     }
 
     if (Login.PASSWORD !in me.logins) {
