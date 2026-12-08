@@ -23,6 +23,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,6 +62,8 @@ class PlayServices(
 )
 
 private const val TOAST_MS = 1800L
+/** Room for three rows of guessed letters, every Hungarian letter at most, kept from the first guess on. */
+private val LETTER_STRIP_HEIGHT = 56.dp
 
 /** The interactive board's state: the row being typed, what is on its way to the server, and the row flipping over. */
 class PlayState(initial: Board, private val services: PlayServices, private val sound: Sound, private val scope: CoroutineScope) {
@@ -198,24 +201,17 @@ fun rememberPlayState(initial: Board, services: PlayServices, sound: Sound): Pla
 @Composable
 fun PlayArea(state: PlayState, modifier: Modifier = Modifier) {
     var input by remember { mutableStateOf<GuessInputView?>(null) }
-    LaunchedEffect(input, state.playing) {
-        val view = input ?: return@LaunchedEffect
-        if (state.playing) {
-            // The window must have focus before the keyboard agrees to open.
-            delay(250)
-            view.showKeyboard()
-        } else {
-            view.hideKeyboard()
-        }
+    LaunchedEffect(input) {
+        // The window must have focus before the keyboard agrees to open.
+        delay(250)
+        input?.showKeyboard()
     }
-    DisposableEffect(Unit) { onDispose { input?.hideKeyboard() } }
 
     Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        // The slot above the board holds the egg's garland and the messages over it, so neither moves the board.
         Box(Modifier.fillMaxWidth().height(30.dp), contentAlignment = Alignment.Center) {
+            state.egg?.let { egg -> Text(List(7) { egg.decor }.joinToString("  "), fontSize = 16.sp) }
             state.toast?.let { Toast(it) }
-        }
-        state.egg?.let { egg ->
-            Text(List(7) { egg.decor }.joinToString("  "), fontSize = 16.sp, modifier = Modifier.padding(bottom = 4.dp))
         }
         BoardGrid(
             state.game,
@@ -226,10 +222,12 @@ fun PlayArea(state: PlayState, modifier: Modifier = Modifier) {
                 .weight(1f)
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp)
-                .clickable(remember { MutableInteractionSource() }, indication = null) { input?.showKeyboard() },
+                .clickable(remember { MutableInteractionSource() }, indication = null, enabled = state.playing) { input?.showKeyboard() },
         )
         Text(state.status, color = Palette.text, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
-        LetterMarks(state.marks, Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+        Box(Modifier.fillMaxWidth().height(LETTER_STRIP_HEIGHT).padding(horizontal = 12.dp, vertical = 4.dp).clipToBounds()) {
+            LetterMarks(state.marks)
+        }
         if (state.playing) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
@@ -240,10 +238,15 @@ fun PlayArea(state: PlayState, modifier: Modifier = Modifier) {
                 SmallButton("Beküld") { state.act(Key.Enter) }
             }
         }
-        AndroidView(
-            factory = { context -> GuessInputView(context).also { input = it } },
-            update = { it.onKey = state::act },
-            modifier = Modifier.size(1.dp),
-        )
+        // Only a game in progress has the input, so nothing reopens the keyboard once the game is over: not
+        // a tap on the board, and not Android giving the keyboard back when a dialog closes.
+        if (state.playing) {
+            AndroidView(
+                factory = { context -> GuessInputView(context).also { input = it } },
+                update = { it.onKey = state::act },
+                onRelease = { it.hideKeyboard() },
+                modifier = Modifier.size(1.dp),
+            )
+        }
     }
 }

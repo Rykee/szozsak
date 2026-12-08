@@ -242,7 +242,7 @@ fun LetterMarks(marks: Map<String, Mark>, modifier: Modifier = Modifier) {
             Box(
                 Modifier.background(markColor(marks.getValue(letter)), RoundedCornerShape(3.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
             ) {
-                Text(letter.uppercase(), color = Palette.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(letter.uppercase(), color = Palette.text, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
