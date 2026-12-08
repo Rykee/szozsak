@@ -3,7 +3,19 @@ import { ApiError, httpAuth, httpBackend, loggedOut } from "./api";
 import { createApp, type Screen } from "./app";
 import { activityLogin, isInsideDiscord } from "./discord";
 import { NO_PROVIDERS, nowhere, type Platform } from "./platform";
-import { ANDROID_APP_URL, appIntentUrl, insideAndroidApp, invitePath, isAndroidBrowser, leaveForProvider, saveSession, shareInvite, startWebsite } from "./web";
+import {
+  ANDROID_APP_URL,
+  appIntentUrl,
+  insideAndroidApp,
+  invitePath,
+  isAndroidBrowser,
+  isInAppBrowser,
+  leaveForProvider,
+  NO_APP_PARAM,
+  saveSession,
+  shareInvite,
+  startWebsite,
+} from "./web";
 import { installZoom } from "./zoom";
 
 const CLIENT_ID = import.meta.env.VITE_DISCORD_CLIENT_ID;
@@ -84,6 +96,11 @@ async function startWeb(app: HTMLElement, search: string, notice: string | null 
     if (start.match !== null && android) {
       // On a phone the invite may belong in the app. The browser joins only once the player says so.
       run(start.session, { kind: "open-in-app", code: start.match }, null);
+      // An app's own browser never hands the invite to the app, so the page hands it over at once. Without the
+      // app the in-app browser comes back here, marked, and the player chooses on the screen above.
+      if (isInAppBrowser(navigator.userAgent) && !new URLSearchParams(search).has(NO_APP_PARAM)) {
+        window.location.replace(appIntentUrl(origin, start.match, `${origin}${invitePath(start.match)}&${NO_APP_PARAM}=1`));
+      }
     } else if (start.match !== null) {
       const backend = httpBackend(start.session);
       const view = await backend.joinMatch(start.match).catch(() => null);

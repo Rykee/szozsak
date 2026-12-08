@@ -15,14 +15,25 @@ export function isAndroidBrowser(userAgent: string): boolean {
 }
 
 /**
- * A link that opens the match with this code in the Android app. In-app browsers such as Messenger's never hand
- * an ordinary link to the app, but they pass an intent link on to the phone. A phone without the app downloads
- * it instead.
+ * Whether the page runs in an app's own browser, such as Messenger's or Instagram's, which opens links itself
+ * instead of handing them to the app that owns them.
  */
-export function appIntentUrl(origin: string, code: string): string {
-  const { host } = new URL(origin);
-  return `intent://${host}/?match=${encodeURIComponent(code)}#Intent;scheme=https;package=${APP_PACKAGE};S.browser_fallback_url=${encodeURIComponent(ANDROID_APP_URL)};end`;
+export function isInAppBrowser(userAgent: string): boolean {
+  return /; wv\)|FBAN|FBAV|FB_IAB|Instagram/.test(userAgent);
 }
+
+/**
+ * A link that opens the match with this code in the Android app. In-app browsers such as Messenger's never hand
+ * an ordinary link to the app, but they pass an intent link on to the phone. A phone without the app goes to
+ * `fallback` instead: by default the app's download.
+ */
+export function appIntentUrl(origin: string, code: string, fallback: string = ANDROID_APP_URL): string {
+  const { host } = new URL(origin);
+  return `intent://${host}/?match=${encodeURIComponent(code)}#Intent;scheme=https;package=${APP_PACKAGE};S.browser_fallback_url=${encodeURIComponent(fallback)};end`;
+}
+
+/** Marks the page an in-app browser falls back to when the app did not open, so it does not try again. */
+export const NO_APP_PARAM = "noapp";
 
 /** Every provider sends the player back to the site's root. Each provider must list this address. */
 export function redirectUri(origin: string): string {
