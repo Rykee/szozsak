@@ -3,7 +3,7 @@ import { ApiError, httpAuth, httpBackend, loggedOut } from "./api";
 import { createApp, type Screen } from "./app";
 import { activityLogin, isInsideDiscord } from "./discord";
 import { NO_PROVIDERS, nowhere, type Platform } from "./platform";
-import { ANDROID_APP_URL, insideAndroidApp, leaveForProvider, saveSession, shareInvite, startWebsite } from "./web";
+import { ANDROID_APP_URL, appIntentUrl, insideAndroidApp, invitePath, isAndroidBrowser, leaveForProvider, saveSession, shareInvite, startWebsite } from "./web";
 import { installZoom } from "./zoom";
 
 const CLIENT_ID = import.meta.env.VITE_DISCORD_CLIENT_ID;
@@ -25,6 +25,7 @@ async function startActivity(app: HTMLElement): Promise<void> {
           await login.invite();
           return null;
         },
+        openInApp: null,
         account: { providers: async () => NO_PROVIDERS, startExternal: () => undefined, signedIn: run, signOut: null, androidApp: null },
       };
       createApp(app, httpBackend(session), platform)({ kind: "home" });
@@ -42,7 +43,8 @@ async function startWeb(app: HTMLElement, search: string, notice: string | null 
   const { origin } = window.location;
   try {
     const start = await startWebsite(httpAuth, search, origin, window.localStorage, window.sessionStorage);
-    window.history.replaceState(null, "", "/");
+    window.history.replaceState(null, "", invitePath(start.match));
+    const android = isAndroidBrowser(navigator.userAgent);
     const androidApp = insideAndroidApp(document.referrer, window.sessionStorage) ? null : ANDROID_APP_URL;
     let providers: ReturnType<typeof httpAuth.providers> | null = null;
     const run = (session: string, first: Screen, message: string | null): void => {
@@ -53,6 +55,7 @@ async function startWeb(app: HTMLElement, search: string, notice: string | null 
       const platform: Platform = {
         instanceId: null,
         invite: (code) => shareInvite(origin, code),
+        openInApp: android ? (code) => appIntentUrl(origin, code) : null,
         account: {
           providers: () => (providers ??= httpAuth.providers()),
           startExternal: (provider) =>
@@ -78,7 +81,10 @@ async function startWeb(app: HTMLElement, search: string, notice: string | null 
       else render(first);
     };
     const shownNotice = notice ?? start.notice;
-    if (start.match !== null) {
+    if (start.match !== null && android) {
+      // On a phone the invite may belong in the app. The browser joins only once the player says so.
+      run(start.session, { kind: "open-in-app", code: start.match }, null);
+    } else if (start.match !== null) {
       const backend = httpBackend(start.session);
       const view = await backend.joinMatch(start.match).catch(() => null);
       run(start.session, view === null ? { kind: "home" } : { kind: "match", view }, null);

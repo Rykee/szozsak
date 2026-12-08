@@ -12,6 +12,8 @@ export type Platform = {
    * to tell the player, such as that the link was copied, or null. Null where neither works.
    */
   invite: ((code: string) => Promise<string | null>) | null;
+  /** A link that opens the match with this code in the Android app, offered on an invite. Null where the app cannot open. */
+  openInApp: ((code: string) => string) | null;
   account: AccountPlatform;
 };
 
@@ -35,6 +37,7 @@ const NO_PROVIDERS: Providers = { DISCORD: null, GOOGLE: null, FACEBOOK: null };
 export const nowhere: Platform = {
   instanceId: null,
   invite: null,
+  openInApp: null,
   account: { providers: async () => NO_PROVIDERS, startExternal: () => undefined, signedIn: () => undefined, signOut: null, androidApp: null },
 };
 

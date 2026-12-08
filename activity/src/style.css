@@ -306,6 +306,8 @@ h1 {
 }
 .primary:hover:not(:disabled) { filter: brightness(1.1); }
 .primary:disabled { opacity: 0.55; cursor: default; }
+/* A link that looks like a button, such as the one that opens an invite in the app. */
+a.primary { display: block; text-align: center; text-decoration: none; }
 
 .secondary { background: #2c3631; }
 

@@ -7,6 +7,7 @@ import type { DailyHistoryItem } from "./history";
 import { type HistoryTab, renderPastDaily, startHistory } from "./history-screen";
 import { accountButton, type HeaderOptions, inviteButton, renderHeader, soundButton, statsButton } from "./header";
 import { renderHome } from "./home";
+import { renderOpenInApp } from "./open-in-app";
 import type { LeaderboardTab } from "./leaderboard";
 import { startLeaderboard } from "./leaderboard-screen";
 import type { FinishedView, MatchView } from "./match";
@@ -23,7 +24,8 @@ export type Screen =
   | { kind: "leaderboard"; tab: LeaderboardTab }
   | { kind: "past-match"; view: FinishedView }
   | { kind: "past-daily"; item: DailyHistoryItem }
-  | { kind: "account"; notice: string | null };
+  | { kind: "account"; notice: string | null }
+  | { kind: "open-in-app"; code: string };
 
 function headerOptions(screen: Screen, home: () => void): HeaderOptions {
   switch (screen.kind) {
@@ -39,6 +41,7 @@ function headerOptions(screen: Screen, home: () => void): HeaderOptions {
     case "past-match":
     case "past-daily":
     case "account":
+    case "open-in-app":
       return { onHome: home };
     default: {
       const _exhaustive: never = screen;
@@ -168,6 +171,14 @@ export function createApp(app: HTMLElement, backend: Backend, platform: Platform
         startAccount(body, { backend, platform: platform.account }, screen.notice, signal);
         header.actions.append(soundButton());
         break;
+      case "open-in-app": {
+        const { code } = screen;
+        renderOpenInApp(body, code, {
+          appLink: platform.openInApp?.(code) ?? null,
+          join: async () => render({ kind: "match", view: await backend.joinMatch(code) }),
+        });
+        break;
+      }
       default: {
         const _exhaustive: never = screen;
         return _exhaustive;

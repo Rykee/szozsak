@@ -6,6 +6,24 @@ const SESSION_KEY = "szozsak.session";
 /** The latest Android app, as the release workflow publishes it. */
 export const ANDROID_APP_URL = "https://github.com/Rykee/szozsak/releases/latest/download/szozsak.apk";
 
+/** The Android app's package, which an intent link names so that the phone opens the app, not a browser. */
+const APP_PACKAGE = "com.deathscoffer.szozsak";
+
+/** Whether the page runs in a browser on an Android phone, where the app can take over an invite. */
+export function isAndroidBrowser(userAgent: string): boolean {
+  return /Android/i.test(userAgent);
+}
+
+/**
+ * A link that opens the match with this code in the Android app. In-app browsers such as Messenger's never hand
+ * an ordinary link to the app, but they pass an intent link on to the phone. A phone without the app downloads
+ * it instead.
+ */
+export function appIntentUrl(origin: string, code: string): string {
+  const { host } = new URL(origin);
+  return `intent://${host}/?match=${encodeURIComponent(code)}#Intent;scheme=https;package=${APP_PACKAGE};S.browser_fallback_url=${encodeURIComponent(ANDROID_APP_URL)};end`;
+}
+
 /** Every provider sends the player back to the site's root. Each provider must list this address. */
 export function redirectUri(origin: string): string {
   return `${origin}/`;
@@ -78,7 +96,15 @@ export function leaveForProvider(provider: ExternalLogin, clientId: string, matc
 
 /** A link that opens the match with this code on the website, or in the Android app where it is installed. */
 export function inviteLink(origin: string, code: string): string {
-  return `${origin}/?match=${encodeURIComponent(code)}`;
+  return `${origin}${invitePath(code)}`;
+}
+
+/**
+ * The address the page shows once it has started: the bare root, or the invite it was opened with. An in-app
+ * browser's "open in browser" opens the address as it is now, so dropping the code there loses the invite.
+ */
+export function invitePath(code: string | null): string {
+  return code === null ? "/" : `/?match=${encodeURIComponent(code)}`;
 }
 
 /**

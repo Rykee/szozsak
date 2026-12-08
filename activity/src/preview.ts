@@ -10,6 +10,7 @@
  * ?mode=history          the history screen, ?tab=daily for the daily tab
  * ?mode=leaderboard      the leaderboard, ?tab=matches for the multiplayer tab
  * ?mode=account          the account screen of a guest (log in: any username, password "jelszo123")
+ * ?mode=invite           an invite opened in a phone's browser, which offers the app (code ABCDE)
  *
  * ?answer=a|sz|t|a|l sets the daily answer, ?matchAnswer=... the match answer, ?limit=60 the match time
  * limit in seconds, ?instance=none turns off the channel (no match list, no invite button).
@@ -35,6 +36,7 @@ const backend = createFakeBackend({
 const platform: Platform = {
   instanceId,
   invite: instanceId === null ? null : async () => "Meghívó link kimásolva.",
+  openInApp: () => "#open-in-app",
   account: {
     providers: async () => ({ DISCORD: "preview", GOOGLE: "preview", FACEBOOK: params.get("facebook") === "none" ? null : "preview" }),
     startExternal: () => render?.({ kind: "account", notice: "Az előnézetben nincs valódi bejelentkezés." }),
@@ -62,6 +64,8 @@ if (app !== null) {
     show({ kind: "leaderboard", tab: params.get("tab") === "matches" ? "matches" : "daily" });
   } else if (mode === "account") {
     show({ kind: "account", notice: null });
+  } else if (mode === "invite") {
+    show({ kind: "open-in-app", code: "ABCDE" });
   } else if (mode === "spectate") {
     void backend.joinMatch("GABOR").then((match) => show({ kind: "match", view: match }));
   } else {
