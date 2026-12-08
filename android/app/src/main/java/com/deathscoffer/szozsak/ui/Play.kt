@@ -23,6 +23,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -206,6 +208,11 @@ fun PlayArea(state: PlayState, zoom: BoardZoom, modifier: Modifier = Modifier) {
         delay(250)
         input?.showKeyboard()
     }
+    // Closed through the window, which outlives the input: once the input is gone it can no longer close it.
+    val window = LocalView.current
+    val closeKeyboard = { window.context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(window.windowToken, 0) }
+    LaunchedEffect(state.playing) { if (!state.playing) closeKeyboard() }
+    DisposableEffect(Unit) { onDispose { closeKeyboard() } }
 
     Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         // The slot above the board holds the egg's garland and the messages over it, so neither moves the board.
@@ -245,7 +252,6 @@ fun PlayArea(state: PlayState, zoom: BoardZoom, modifier: Modifier = Modifier) {
             AndroidView(
                 factory = { context -> GuessInputView(context).also { input = it } },
                 update = { it.onKey = state::act },
-                onRelease = { it.hideKeyboard() },
                 modifier = Modifier.size(1.dp),
             )
         }

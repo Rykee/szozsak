@@ -32,10 +32,6 @@ class GuessInputView(context: Context) : View(context) {
         context.getSystemService(InputMethodManager::class.java)?.showSoftInput(this, 0)
     }
 
-    fun hideKeyboard() {
-        context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(windowToken, 0)
-    }
-
     override fun onCheckIsTextEditor(): Boolean = true
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
