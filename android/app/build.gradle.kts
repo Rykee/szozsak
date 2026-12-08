@@ -1,8 +1,7 @@
-// The Android app is the website in a Trusted Web Activity: Chrome shows https://szozsak.deaths-coffer.com
-// full screen, with no URL bar once the site's /.well-known/assetlinks.json names this app's signing key.
-// It has no code of its own; androidbrowserhelper's LauncherActivity does everything.
+// Szózsák as a native Android app: the same backend as the website, with the phone's own keyboard for guesses.
 plugins {
     id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 // Release signing comes from the environment, so the keystore and its passwords never enter the repository.
@@ -10,11 +9,14 @@ val keystore: String? = System.getenv("SZOZSAK_KEYSTORE")
 
 android {
     namespace = "com.deathscoffer.szozsak"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
+        // The id of the web app in a Trusted Web Activity, so this app can ship as its update.
         applicationId = "com.deathscoffer.szozsak"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 36
         versionCode = (System.getenv("SZOZSAK_VERSION_CODE") ?: "1").toInt()
         versionName = System.getenv("SZOZSAK_VERSION_NAME") ?: "1.0"
@@ -32,6 +34,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Installs beside the released app.
+            applicationIdSuffix = ".dev"
+        }
         release {
             isMinifyEnabled = false
             if (keystore != null) {
@@ -39,8 +45,23 @@ android {
             }
         }
     }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 }
 
 dependencies {
-    implementation("com.google.androidbrowserhelper:androidbrowserhelper:2.8.0")
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.browser:browser:1.10.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+
+    testImplementation("junit:junit:4.13.2")
+    // org.json is part of Android, but the JVM unit tests need a real copy.
+    testImplementation("org.json:json:20260814")
 }

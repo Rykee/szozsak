@@ -2,7 +2,7 @@ name: Android
 
 # Builds the signed Android app and publishes it as the latest GitHub release, whose szozsak.apk the website
 # links to. The Play bundle (szozsak.aab) is kept as a workflow artifact for uploading to Google Play.
-# Runs when the app changes on main, or by hand. The app shows the website, so a site deploy needs no new app.
+# Runs when the app changes on main, or by hand. The app talks to the site's API, so a site deploy needs no new app.
 on:
   push:
     branches: [main]
@@ -41,7 +41,7 @@ jobs:
           SZOZSAK_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           SZOZSAK_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          ./gradlew assembleRelease bundleRelease
+          ./gradlew testDebugUnitTest assembleRelease bundleRelease
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/szozsak.apk"
           cp app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/szozsak.aab"
       - uses: actions/upload-artifact@v6
