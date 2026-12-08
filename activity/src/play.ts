@@ -211,7 +211,7 @@ export function startPlay(root: HTMLElement, initial: Board, services: PlayServi
       if (event.ctrlKey || event.metaKey || event.repeat) return;
       if (event.key === "Enter") act({ kind: "enter" });
       else if (event.key === "Backspace") act({ kind: "backspace" });
-      else if (event.key === "ArrowUp") act({ kind: "collapse" });
+      else if (event.key === " ") act({ kind: "collapse" });
       else {
         const letter = letterFromKey(event.key);
         if (letter === null) return;

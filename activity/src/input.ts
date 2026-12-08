@@ -1,7 +1,7 @@
 /**
  * The row being typed is a list of tiles. A tile holds one Hungarian letter, or a doubled multi-letter
  * letter (sz, sz written "ssz") that counts as two letters. Keys add single tiles, so "s" then "z" is
- * two tiles. Up looks only at the last two tiles: two letters that spell one letter merge (s, z
+ * two tiles. Space looks only at the last two tiles: two letters that spell one letter merge (s, z
  * becomes sz), and two equal multi-letter tiles become a doubled tile (sz, sz becomes ssz). A key that
  * would overflow the row first merges the leftmost pair that spells one letter, and failing that, the
  * last tile and the new key.
@@ -45,7 +45,7 @@ function joinAt(row: Row, index: number): Tile[] | null {
   return [...row.slice(0, index), single(joined), ...row.slice(index + 2)];
 }
 
-/** Up: joins the last two tiles into one letter, or two equal multi-letter tiles into a doubled tile. */
+/** Space: joins the last two tiles into one letter, or two equal multi-letter tiles into a doubled tile. */
 export function collapseLast(row: Row): Tile[] {
   const joined = joinAt(row, row.length - 2);
   if (joined !== null) return joined;

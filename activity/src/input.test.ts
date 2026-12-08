@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { backspace, collapseLast, letterCount, letterFromKey, lettersOf, type Row, type Tile, typeLetter } from "./input";
 
-type Key = string | "UP" | "BACK";
+type Key = string | "SPACE" | "BACK";
 
-/** Plays keys into an empty row: letters, "UP" for the Up arrow, "BACK" for backspace. */
+/** Plays keys into an empty row: letters, "SPACE" for the space bar, "BACK" for backspace. */
 function play(...keys: Key[]): Row | null {
   let row: Row | null = [];
   for (const key of keys) {
     if (row === null) return null;
-    if (key === "UP") row = collapseLast(row);
+    if (key === "SPACE") row = collapseLast(row);
     else if (key === "BACK") row = backspace(row);
     else row = typeLetter(row, key, 5);
   }
@@ -43,18 +43,18 @@ describe("typing", () => {
   });
 });
 
-describe("Up", () => {
+describe("Space", () => {
   it("looks only at the last two tiles: s s z gives s, sz", () => {
-    expect(show(play("s", "s", "z", "UP"))).toEqual(["s", "sz"]);
+    expect(show(play("s", "s", "z", "SPACE"))).toEqual(["s", "sz"]);
   });
 
   it("builds dzs in two presses", () => {
-    expect(show(play("d", "z", "s", "UP"))).toEqual(["d", "zs"]);
-    expect(show(play("d", "z", "s", "UP", "UP"))).toEqual(["dzs"]);
+    expect(show(play("d", "z", "s", "SPACE"))).toEqual(["d", "zs"]);
+    expect(show(play("d", "z", "s", "SPACE", "SPACE"))).toEqual(["dzs"]);
   });
 
   it("doubles two equal multi-letter tiles only on an explicit press", () => {
-    const row = play("a", "s", "z", "UP", "s", "z", "UP");
+    const row = play("a", "s", "z", "SPACE", "s", "z", "SPACE");
     expect(show(row)).toEqual(["a", "sz", "sz"]);
     const doubled = row === null ? null : collapseLast(row);
     expect(show(doubled)).toEqual(["a", "ssz"]);
@@ -63,8 +63,8 @@ describe("Up", () => {
   });
 
   it("leaves a row alone when the last two tiles are not one letter", () => {
-    expect(show(play("t", "o", "UP"))).toEqual(["t", "o"]);
-    expect(show(play("t", "UP"))).toEqual(["t"]);
+    expect(show(play("t", "o", "SPACE"))).toEqual(["t", "o"]);
+    expect(show(play("t", "SPACE"))).toEqual(["t"]);
   });
 });
 
@@ -77,12 +77,12 @@ describe("other keys", () => {
   });
 
   it("backspace removes the last tile, and one letter of a doubled tile", () => {
-    expect(show(play("a", "s", "z", "UP", "BACK"))).toEqual(["a"]);
-    expect(show(play("s", "z", "UP", "s", "z", "UP", "UP", "BACK"))).toEqual(["sz"]);
+    expect(show(play("a", "s", "z", "SPACE", "BACK"))).toEqual(["a"]);
+    expect(show(play("s", "z", "SPACE", "s", "z", "SPACE", "SPACE", "BACK"))).toEqual(["sz"]);
   });
 
   it("a doubled tile counts as two letters toward the row", () => {
-    const row = play("s", "z", "UP", "s", "z", "UP", "UP", "o", "n", "y", "UP");
+    const row = play("s", "z", "SPACE", "s", "z", "SPACE", "SPACE", "o", "n", "y", "SPACE");
     expect(show(row)).toEqual(["ssz", "o", "ny"]);
     expect(row === null ? null : typeLetter(row, "a", 5)).not.toBeNull();
     expect(row === null ? null : letterCount(row)).toBe(4);
