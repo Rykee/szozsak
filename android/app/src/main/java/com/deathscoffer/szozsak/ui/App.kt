@@ -71,6 +71,7 @@ fun authorizeUrl(provider: Login, clientId: String, state: String): Uri {
 
 /** The app's one piece of navigation state, the session it plays with, and what the screens ask of the phone. */
 class AppModel(private val activity: Activity, val store: Store, val sound: Sound, val scope: CoroutineScope) {
+    val zoom = BoardZoom(store)
     var screen by mutableStateOf<Screen>(Screen.Message("Betöltés…", null))
         private set
     var backend by mutableStateOf<Backend?>(null)

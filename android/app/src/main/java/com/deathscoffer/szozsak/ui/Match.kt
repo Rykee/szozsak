@@ -441,7 +441,7 @@ private fun ColumnScope.Playing(model: MatchModel, view: MatchView.Playing, app:
     spectatorsLine(view.info.spectators).takeIf { it.isNotEmpty() }?.let { Note(it) }
     Box(Modifier.weight(1f).fillMaxWidth()) {
         when {
-            shown is Shown.Own && play != null -> PlayArea(play)
+            shown is Shown.Own && play != null -> PlayArea(play, app.zoom)
             shown is Shown.Other -> FocusedBoard(shown.player, shown.board, if (own != null) "↩ Saját táblám" to { model.focus = null } else null)
             else -> Unit
         }

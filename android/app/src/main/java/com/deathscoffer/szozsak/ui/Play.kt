@@ -199,7 +199,7 @@ fun rememberPlayState(initial: Board, services: PlayServices, sound: Sound): Pla
  * space joins the last two letters (s + z gives sz, sz + sz gives ssz), and the keyboard's send key sends.
  */
 @Composable
-fun PlayArea(state: PlayState, modifier: Modifier = Modifier) {
+fun PlayArea(state: PlayState, zoom: BoardZoom, modifier: Modifier = Modifier) {
     var input by remember { mutableStateOf<GuessInputView?>(null) }
     LaunchedEffect(input) {
         // The window must have focus before the keyboard agrees to open.
@@ -223,6 +223,7 @@ fun PlayArea(state: PlayState, modifier: Modifier = Modifier) {
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp)
                 .clickable(remember { MutableInteractionSource() }, indication = null, enabled = state.playing) { input?.showKeyboard() },
+            zoom,
         )
         Text(state.status, color = Palette.text, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
         Box(Modifier.fillMaxWidth().height(LETTER_STRIP_HEIGHT).padding(horizontal = 12.dp, vertical = 4.dp).clipToBounds()) {

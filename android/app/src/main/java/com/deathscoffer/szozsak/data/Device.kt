@@ -25,6 +25,11 @@ class Store(context: Context) {
         get() = prefs.getString("session", null)
         set(value) = prefs.edit().apply { if (value == null) remove("session") else putString("session", value) }.apply()
 
+    /** How much bigger than the fitting size the player wants the board. */
+    var zoom: Float
+        get() = prefs.getFloat("zoom", 1f)
+        set(value) = prefs.edit().putFloat("zoom", value).apply()
+
     var muted: Boolean
         get() = prefs.getBoolean("muted", false)
         set(value) = prefs.edit().putBoolean("muted", value).apply()

@@ -9,7 +9,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import com.deathscoffer.szozsak.data.Store
+import kotlin.math.max
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -141,24 +153,58 @@ private fun faceOf(cell: Cell): TileFace = when (cell) {
 /** A tile's width in columns: a doubled letter covers two. */
 private fun columnsOf(cell: Cell): Int = if (cell is Cell.Double) 2 else 1
 
+/** The player's chosen board size, as a multiple of the size that fits. Kept on the phone between games. */
+class BoardZoom(private val store: Store) {
+    var scale by mutableFloatStateOf(store.zoom)
+        private set
+
+    fun set(next: Float) {
+        scale = next
+        store.zoom = next
+    }
+}
+
 /**
  * The grid: played rows with their marks, then the row being typed, then empty rows. Tiles take the largest
- * size that fits the space given, so the board shrinks to stay above the phone's keyboard.
+ * size that fits the space given, so the board shrinks to stay above the phone's keyboard. With a `zoom`, a pinch
+ * makes the tiles bigger, up to the width of the screen; the rows then scroll, and the row being typed (or the
+ * one flipping over) stays in the middle.
  */
 @Composable
-fun BoardGrid(board: Board, current: Row, revealRow: Int?, shake: Int, modifier: Modifier = Modifier) {
+fun BoardGrid(board: Board, current: Row, revealRow: Int?, shake: Int, modifier: Modifier = Modifier, zoom: BoardZoom? = null) {
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val gap = 5.dp
         val columns = board.wordLength
         val rows = board.maxAttempts
-        val tile = min((maxWidth - gap * (columns - 1)) / columns, (maxHeight - gap * (rows - 1)) / rows).coerceIn(14.dp, 62.dp)
+        val widthFit = (maxWidth - gap * (columns - 1)) / columns
+        val fit = min(widthFit, (maxHeight - gap * (rows - 1)) / rows).coerceIn(14.dp, 62.dp)
+        val maxScale = max(1f, widthFit.coerceAtMost(110.dp) / fit)
+        val scale = (zoom?.scale ?: 1f).coerceIn(1f, maxScale)
+        val tile = fit * scale
+        val viewport = maxHeight
+        val scroll = rememberScrollState()
+        val focusRow = revealRow ?: if (board.status == GameStatus.IN_PROGRESS) board.attempts.size else board.attempts.size - 1
+        val screen = LocalDensity.current
+        LaunchedEffect(focusRow, tile) {
+            val rowTop = with(screen) { ((tile + gap) * focusRow.coerceAtLeast(0)).toPx() }
+            val centered = rowTop - with(screen) { (viewport - tile).toPx() } / 2
+            scroll.animateScrollTo(centered.toInt().coerceAtLeast(0))
+        }
+        val pinch = rememberTransformableState { change, _, _ -> zoom?.set((scale * change).coerceIn(1f, maxScale)) }
         val shakeOffset = remember { Animatable(0f) }
         LaunchedEffect(shake) {
             if (shake > 0) {
                 for (offset in listOf(-8f, 8f, -6f, 6f, -3f, 3f, 0f)) shakeOffset.animateTo(offset, tween(45))
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                // One finger scrolls the rows; only a pinch zooms.
+                .then(if (zoom != null) Modifier.transformable(pinch, canPan = { false }) else Modifier)
+                .verticalScroll(scroll),
+        ) {
+        Column(Modifier.heightIn(min = viewport).align(Alignment.Center), verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically)) {
             for (row in 0 until rows) {
                 val attempt = board.attempts.getOrNull(row)
                 val typing = row == board.attempts.size && board.status == GameStatus.IN_PROGRESS
@@ -185,6 +231,7 @@ fun BoardGrid(board: Board, current: Row, revealRow: Int?, shake: Int, modifier:
                     }
                 }
             }
+        }
         }
     }
 }

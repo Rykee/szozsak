@@ -264,7 +264,7 @@ fun DailyScreen(app: AppModel, initial: GameView) {
             SoundButton(app)
             HeaderButton(Icons.chart, "Statisztika") { showResults() }
         }) {
-            PlayArea(play)
+            PlayArea(play, app.zoom)
         }
         Fireworks(fireworks)
     }
