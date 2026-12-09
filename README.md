@@ -101,7 +101,7 @@ A login with a blank client ID is simply not offered.
 Everything ships from `main`:
 
 - **`deploy.yml`** runs on every push to `main`. It runs the backend and web tests, builds both Docker images, pushes them to the Nexus registry, deploys them to the server over SSH, and checks the public health endpoint. `deploy/deploy.sh` is the manual fallback, which builds on the server itself.
-- **`android.yml`** runs when `android/` changes on `main`. It runs the unit tests, builds the signed APK and the Play bundle, and publishes the APK as the latest GitHub release, `szozsak.apk`, which the website links to. The bundle (`szozsak.aab`) is kept as a workflow artifact for uploading to Google Play. Release signing reads the keystore from the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` secrets. `android/create-keystore.sh` creates the key and sets those secrets.
+- **`android.yml`** runs when `android/` changes on `main`. It runs the unit tests, builds the signed APK and the Play bundle, and publishes both as the latest GitHub release: `szozsak.apk`, which the website links to, and `szozsak.aab`, the bundle to upload to Google Play. Release signing reads the keystore from the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` secrets. `android/create-keystore.sh` creates the key and sets those secrets.
 - **`ci.yml`** runs the same tests on every other branch and on pull requests.
 
 The Android app keeps the ID `com.deathscoffer.szozsak` and the release key, so every release installs as an update over the last one. The site's `/.well-known/assetlinks.json` names that key. This is what lets invite links and provider sign-ins open the app.

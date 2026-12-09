@@ -1,7 +1,7 @@
 name: Android
 
-# Builds the signed Android app and publishes it as the latest GitHub release, whose szozsak.apk the website
-# links to. The Play bundle (szozsak.aab) is kept as a workflow artifact for uploading to Google Play.
+# Builds the signed Android app and publishes it as the latest GitHub release: szozsak.apk, which the website
+# links to, and szozsak.aab, the bundle to upload to Google Play.
 # Runs when the app changes on main, or by hand. The app talks to the site's API, so a site deploy needs no new app.
 on:
   push:
@@ -44,17 +44,11 @@ jobs:
           ./gradlew testDebugUnitTest assembleRelease bundleRelease
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/szozsak.apk"
           cp app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/szozsak.aab"
-      - uses: actions/upload-artifact@v6
-        with:
-          name: szozsak-${{ env.SZOZSAK_VERSION_NAME }}
-          path: |
-            ${{ runner.temp }}/szozsak.apk
-            ${{ runner.temp }}/szozsak.aab
-      - name: Publish the APK as the latest release
+      - name: Publish the APK and the Play bundle as the latest release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "android-$SZOZSAK_VERSION_NAME" "$RUNNER_TEMP/szozsak.apk" \
+          gh release create "android-$SZOZSAK_VERSION_NAME" "$RUNNER_TEMP/szozsak.apk" "$RUNNER_TEMP/szozsak.aab" \
             --title "Szózsák Android $SZOZSAK_VERSION_NAME" \
             --notes "A Szózsák Android alkalmazása. Telepítés: töltsd le a szozsak.apk fájlt a telefonodon, és nyisd meg." \
             --latest
