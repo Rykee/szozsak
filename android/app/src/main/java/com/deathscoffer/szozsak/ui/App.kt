@@ -11,7 +11,6 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
-import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -128,14 +127,21 @@ class AppModel(private val activity: Activity, val store: Store, val sound: Soun
     private suspend fun firstSession(): String {
         val clientId = runCatching { providers()[Login.GOOGLE] }.getOrNull()
         if (clientId != null) {
-            val idToken = googleIdToken(GetGoogleIdOption.Builder().setServerClientId(clientId).setFilterByAuthorizedAccounts(true).setAutoSelectEnabled(true).build())
-                ?: googleIdToken(GetGoogleIdOption.Builder().setServerClientId(clientId).setFilterByAuthorizedAccounts(false).build())
+            val idToken = quietGoogleIdToken(GetGoogleIdOption.Builder().setServerClientId(clientId).setFilterByAuthorizedAccounts(true).setAutoSelectEnabled(true).build())
+                ?: quietGoogleIdToken(GetGoogleIdOption.Builder().setServerClientId(clientId).setFilterByAuthorizedAccounts(false).build())
             if (idToken != null) runCatching { Auth.googleIdToken(idToken, null) }.onSuccess { return it }
         }
         return Auth.guest()
     }
 
-    /** Asks Play services for a Google ID token. Null when the player has no account to offer or declines. */
+    /** A Google ID token, or null for any reason Play services gives none: the first launch then plays as a guest. */
+    private suspend fun quietGoogleIdToken(option: androidx.credentials.CredentialOption): String? = try {
+        googleIdToken(option)
+    } catch (error: GetCredentialException) {
+        null
+    }
+
+    /** Asks Play services for a Google ID token. Null when the player declines. */
     private suspend fun googleIdToken(option: androidx.credentials.CredentialOption): String? = try {
         val credential = credentials.getCredential(activity, GetCredentialRequest.Builder().addCredentialOption(option).build()).credential
         if (credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
@@ -143,8 +149,6 @@ class AppModel(private val activity: Activity, val store: Store, val sound: Soun
         } else {
             null
         }
-    } catch (error: NoCredentialException) {
-        null
     } catch (error: GetCredentialCancellationException) {
         null
     }
