@@ -29,7 +29,7 @@ class LegalPagesTest {
 	@Test
 	void servesThePrivacyPolicyWithoutLogin() {
 		assertThat(mvc.get().uri("/api/legal/privacy")).hasStatusOk()
-				.bodyText().contains("Adatkezelési tájékoztató", "Privacy Policy", "bcrypt", "180 nap", "180 days", "NAIH");
+				.bodyText().contains("Adatkezelési tájékoztató", "Privacy Policy", "bcrypt", "180 nap", "180 days", "NAIH", "Hibajelentések", "Error reports", "30 napig", "30 days");
 	}
 
 	@Test

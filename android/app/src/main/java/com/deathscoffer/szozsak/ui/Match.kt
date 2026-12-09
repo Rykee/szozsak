@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.deathscoffer.szozsak.data.Diagnostics
 import com.deathscoffer.szozsak.data.ApiError
 import com.deathscoffer.szozsak.data.Backend
 import com.deathscoffer.szozsak.data.messageOf
@@ -184,6 +185,7 @@ private class MatchModel(initial: MatchView, private val backend: Backend, priva
             } catch (error: Exception) {
                 // Anything but the match being gone is probably the network. The next poll tries again.
                 if (failed(error)) return
+                Diagnostics.unexpected(error)
             }
         }
     }
@@ -243,8 +245,8 @@ private class MatchModel(initial: MatchView, private val backend: Backend, priva
                     reactionHint = error.message ?: ""
                     delay(1500)
                     reactionHint = ""
-                } else {
-                    failed(error)
+                } else if (!failed(error)) {
+                    Diagnostics.unexpected(error)
                 }
             }
         }

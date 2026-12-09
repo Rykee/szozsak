@@ -2,6 +2,7 @@ package hu.szozsak.account;
 
 import hu.szozsak.domain.Player;
 import hu.szozsak.domain.PlayerId;
+import hu.szozsak.web.ClientAddress;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -67,7 +68,7 @@ class AuthController {
 
 	@PostMapping("/api/auth/guest")
 	SessionView guest(HttpServletRequest request) {
-		return new SessionView(accounts.guest(clientAddress(request)).session(), null);
+		return new SessionView(accounts.guest(ClientAddress.of(request)).session(), null);
 	}
 
 	@PostMapping("/api/auth/{provider:discord|google|facebook}")
@@ -121,15 +122,5 @@ class AuthController {
 
 	private static Optional<PlayerId> id(Player current) {
 		return Optional.ofNullable(current).map(Player::id);
-	}
-
-	/** The host nginx appends the client's address last to X-Forwarded-For; earlier entries are the client's own claims. */
-	private static String clientAddress(HttpServletRequest request) {
-		String forwarded = request.getHeader("X-Forwarded-For");
-		if (forwarded == null || forwarded.isBlank()) {
-			return request.getRemoteAddr();
-		}
-		String[] hops = forwarded.split(",");
-		return hops[hops.length - 1].strip();
 	}
 }

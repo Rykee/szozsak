@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
+import com.deathscoffer.szozsak.data.Diagnostics
 import com.deathscoffer.szozsak.data.Sound
 import com.deathscoffer.szozsak.data.Store
 import com.deathscoffer.szozsak.ui.App
@@ -19,6 +20,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val store = Store(this)
+        Diagnostics.install(applicationContext) { store.session }
         app = AppModel(this, store, Sound(store), lifecycleScope)
         setContent { App(app) }
         app.start(intent?.data)

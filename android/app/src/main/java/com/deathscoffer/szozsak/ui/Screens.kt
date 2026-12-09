@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.deathscoffer.szozsak.data.Diagnostics
 import com.deathscoffer.szozsak.data.ApiError
 import com.deathscoffer.szozsak.data.messageOf
 import com.deathscoffer.szozsak.game.CODE_LENGTH
@@ -164,7 +165,7 @@ fun HomeScreen(app: AppModel) {
     val (busy, run) = rememberRunner()
     var code by remember { mutableStateOf("") }
     var me by remember { mutableStateOf<Me?>(null) }
-    LaunchedEffect(Unit) { me = runCatching { backend.me() }.getOrNull() }
+    LaunchedEffect(Unit) { me = runCatching { backend.me() }.onFailure(Diagnostics::unexpected).getOrNull() }
     Frame(app, home = false, header = {
         SoundButton(app)
         HeaderButton(Icons.person, "Fiók") { app.show(Screen.Account(null)) }
@@ -223,7 +224,7 @@ fun DailyScreen(app: AppModel, initial: GameView) {
 
     fun showResults() {
         scope.launch {
-            runCatching { backend.stats() }.onSuccess { stats = it }.onFailure { play.say("Nem sikerült betölteni a statisztikát.") }
+            runCatching { backend.stats() }.onSuccess { stats = it }.onFailure { Diagnostics.unexpected(it); play.say("Nem sikerült betölteni a statisztikát.") }
         }
     }
 

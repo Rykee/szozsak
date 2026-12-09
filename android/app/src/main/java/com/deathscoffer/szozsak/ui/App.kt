@@ -11,6 +11,7 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -22,6 +23,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.deathscoffer.szozsak.data.ApiError
+import com.deathscoffer.szozsak.data.Diagnostics
 import com.deathscoffer.szozsak.data.Auth
 import com.deathscoffer.szozsak.data.Backend
 import com.deathscoffer.szozsak.data.ORIGIN
@@ -91,6 +93,7 @@ class AppModel(private val activity: Activity, val store: Store, val sound: Soun
         backend = Backend(session) {
             // The server no longer knows this session, for example after the account was deleted on another device.
             if (store.session == session) {
+                Diagnostics.warn("The server no longer knows this session")
                 store.session = null
                 start(null, "A bejelentkezésed lejárt. Jelentkezz be újra, vagy játssz vendégként.")
             }
@@ -103,6 +106,7 @@ class AppModel(private val activity: Activity, val store: Store, val sound: Soun
      */
     fun start(link: Uri?, notice: String? = null) {
         show(Screen.Message("Betöltés…", null))
+        Diagnostics.log("Starting: ${linkKind(link)}")
         scope.launch {
             try {
                 val message = notice ?: finishLogin(link)
@@ -115,6 +119,7 @@ class AppModel(private val activity: Activity, val store: Store, val sound: Soun
                     else -> home()
                 }
             } catch (error: Exception) {
+                Diagnostics.warn("Could not start: $error")
                 show(Screen.Message(messageOf(error, "Nem sikerült betölteni a játékot. Próbáld újra később."), { start(link, notice) }))
             }
         }
@@ -129,16 +134,29 @@ class AppModel(private val activity: Activity, val store: Store, val sound: Soun
         if (clientId != null) {
             val idToken = quietGoogleIdToken(GetGoogleIdOption.Builder().setServerClientId(clientId).setFilterByAuthorizedAccounts(true).setAutoSelectEnabled(true).build())
                 ?: quietGoogleIdToken(GetGoogleIdOption.Builder().setServerClientId(clientId).setFilterByAuthorizedAccounts(false).build())
-            if (idToken != null) runCatching { Auth.googleIdToken(idToken, null) }.onSuccess { return it }
+            if (idToken != null) {
+                runCatching { Auth.googleIdToken(idToken, null) }
+                    .onSuccess { Diagnostics.log("First launch: signed in with Google"); return it }
+                    .onFailure { reportGoogleRefusal(it) }
+            }
         }
+        Diagnostics.log("First launch: playing as a guest")
         return Auth.guest()
     }
 
     /** A Google ID token, or null for any reason Play services gives none: the first launch then plays as a guest. */
     private suspend fun quietGoogleIdToken(option: androidx.credentials.CredentialOption): String? = try {
         googleIdToken(option)
-    } catch (error: GetCredentialException) {
+    } catch (error: NoCredentialException) {
         null
+    } catch (error: GetCredentialException) {
+        Diagnostics.report("google_sign_in", error, "first launch")
+        null
+    }
+
+    /** Reports the backend refusing a Google ID token, which a lost connection does not explain. */
+    private fun reportGoogleRefusal(error: Throwable) {
+        if (error is ApiError && error.status == 0) Diagnostics.warn("Google sign-in: no connection") else Diagnostics.report("google_id_token", error)
     }
 
     /** Asks Play services for a Google ID token. Null when the player declines. */
@@ -161,14 +179,23 @@ class AppModel(private val activity: Activity, val store: Store, val sound: Soun
         val idToken = try {
             googleIdToken(GetSignInWithGoogleOption.Builder(clientId).build())
         } catch (error: GetCredentialException) {
+            Diagnostics.report("google_sign_in", error, "account screen")
             throw ApiError(0, "GOOGLE_UNAVAILABLE", "A Google-bejelentkezés most nem érhető el ezen a telefonon.")
-        } ?: return
-        signedIn(Auth.googleIdToken(idToken, store.session))
+        } ?: return Diagnostics.log("Google sign-in cancelled")
+        val session = try {
+            Auth.googleIdToken(idToken, store.session)
+        } catch (error: Exception) {
+            reportGoogleRefusal(error)
+            throw error
+        }
+        Diagnostics.log("Signed in with Google")
+        signedIn(session)
     }
 
     /** A link that reaches the running app: a provider login coming back, or a match invite. */
     fun openLink(link: Uri?) {
         if (link == null) return
+        Diagnostics.log("Opened by a link: ${linkKind(link)}")
         if (isLoginCallback(link) || backend == null) {
             start(link)
         } else {
@@ -180,7 +207,18 @@ class AppModel(private val activity: Activity, val store: Store, val sound: Soun
         val current = backend ?: return
         runCatching { current.joinMatch(code) }
             .onSuccess { show(Screen.Match(it)) }
-            .onFailure { show(Screen.Home) }
+            .onFailure {
+                Diagnostics.unexpected(it)
+                show(Screen.Home)
+            }
+    }
+
+    /** What a link is for, without its codes, for the log. */
+    private fun linkKind(link: Uri?): String = when {
+        link == null -> "no link"
+        isLoginCallback(link) -> "a login coming back"
+        link.getQueryParameter("match") != null -> "a match invite"
+        else -> "a link to ${link.path}"
     }
 
     private fun isLoginCallback(link: Uri?): Boolean = link?.getQueryParameter("state") != null
@@ -193,8 +231,10 @@ class AppModel(private val activity: Activity, val store: Store, val sound: Soun
         if (pending == null || pending.state != state || code == null) return if (code != null) "A bejelentkezés nem sikerült. Próbáld újra." else null
         return try {
             store.session = Auth.external(pending.provider, code, REDIRECT_URI, store.session)
+            Diagnostics.log("Signed in with ${pending.provider}")
             null
         } catch (error: ApiError) {
+            if (error.status == 0) Diagnostics.warn("${pending.provider} sign-in: no connection") else Diagnostics.report("external_login", error, pending.provider.name)
             error.message
         }
     }
@@ -215,6 +255,7 @@ class AppModel(private val activity: Activity, val store: Store, val sound: Soun
 
     /** Signs out on this phone and starts over as a new guest. */
     fun signOut() {
+        Diagnostics.log("Signing out")
         val old = store.session
         if (old != null) scope.launch { runCatching { Auth.logOut(old) } }
         // Play services would otherwise sign the same Google account straight back in.

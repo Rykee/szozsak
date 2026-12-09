@@ -37,8 +37,11 @@ const val ORIGIN = "https://szozsak.deaths-coffer.com"
 /** An error response from the backend, with its code such as GAME_OVER, or a failure to reach it (status 0). */
 class ApiError(val status: Int, val code: String, message: String) : Exception(message)
 
-/** What to tell the player about a failed request. */
-fun messageOf(error: Throwable, fallback: String): String = (error as? ApiError)?.message ?: fallback
+/** What to tell the player about a failed request. An error the player should not have met is also reported. */
+fun messageOf(error: Throwable, fallback: String): String {
+    Diagnostics.unexpected(error)
+    return (error as? ApiError)?.message ?: fallback
+}
 
 private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
@@ -61,14 +64,21 @@ private suspend fun request(method: String, path: String, session: String?, body
         val text = (if (status < 400) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
         if (status >= 400) {
             val json = runCatching { JSONObject(text) }.getOrNull()
+            Diagnostics.warn("$method ${path.substringBefore('?')} answered $status ${json?.optString("code").orEmpty()}")
             throw ApiError(status, json?.optString("code")?.ifEmpty { null } ?: "HTTP_$status", json?.optString("message")?.ifEmpty { null } ?: "Hiba történt ($status).")
         }
         text
     } catch (error: IOException) {
+        Diagnostics.warn("$method ${path.substringBefore('?')} failed: $error")
         throw ApiError(0, "NETWORK", "Nem sikerült elérni a szervert. Ellenőrizd az internetkapcsolatot.")
     } finally {
         connection.disconnect()
     }
+}
+
+/** Sends one of Diagnostics' error reports; a session ties it to the player. */
+internal suspend fun sendClientError(body: JSONObject, session: String?) {
+    request("POST", "/api/client-errors", session, body)
 }
 
 /** The sign-in calls, which need no session; one that carries a session adds the login to that account. */

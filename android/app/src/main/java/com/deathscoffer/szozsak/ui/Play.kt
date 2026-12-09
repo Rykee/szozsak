@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.deathscoffer.szozsak.data.Diagnostics
 import com.deathscoffer.szozsak.data.ApiError
 import com.deathscoffer.szozsak.data.Sound
 import com.deathscoffer.szozsak.game.Board
@@ -152,9 +153,13 @@ class PlayState(initial: Board, private val services: PlayServices, private val 
                 }
                 error.status == 0 -> refuse("Nem sikerült elküldeni. Próbáld újra.")
                 error.status == 401 -> refuse("Lejárt a bejelentkezés. Indítsd újra a játékot.")
-                else -> refuse("Hiba történt. Próbáld újra.")
+                else -> {
+                    Diagnostics.unexpected(error)
+                    refuse("Hiba történt. Próbáld újra.")
+                }
             }
         } catch (error: Exception) {
+            Diagnostics.unexpected(error)
             refuse("Hiba történt. Próbáld újra.")
         } finally {
             busy = false
