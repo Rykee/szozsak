@@ -4,7 +4,11 @@
     "target": {
       "namespace": "android_app",
       "package_name": "com.deathscoffer.szozsak",
-      "sha256_cert_fingerprints": ["9F:F3:D5:A9:36:AD:B5:EC:CB:59:47:E8:96:D7:AB:79:9E:A7:05:C3:E5:F2:5E:58:4A:8B:D6:E3:3D:DB:CD:5E"]
+      "sha256_cert_fingerprints": [
+        "9F:F3:D5:A9:36:AD:B5:EC:CB:59:47:E8:96:D7:AB:79:9E:A7:05:C3:E5:F2:5E:58:4A:8B:D6:E3:3D:DB:CD:5E",
+        "4F:A9:83:69:A5:9B:8F:F1:AA:80:C1:1C:C7:E5:8A:C7:68:9F:B6:F8:FE:A6:19:49:09:E8:39:88:B1:B7:13:F2",
+        "A7:21:35:65:1B:1D:E2:66:F9:20:05:21:C7:16:61:21:D2:72:40:E6:38:34:AF:2F:1F:C2:24:3D:B2:7B:F8:91"
+      ]
     }
   }
 ]
