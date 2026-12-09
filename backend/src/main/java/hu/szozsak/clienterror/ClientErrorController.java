@@ -17,7 +17,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Takes the errors the apps report about themselves. No login is needed, so an app that fails before it has a
- * session can still report; a signed-in report is tied to the player. Each address may send 60 reports an hour.
+ * session can still report; a signed-in report is tied to the player. Each address may send 60 reports an hour, and
+ * the table takes at most {@link ClientErrors#PER_HOUR} an hour from everyone together.
  */
 @RestController
 class ClientErrorController {
@@ -43,7 +44,7 @@ class ClientErrorController {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A report needs a kind and a message.");
 		}
 		String address = ClientAddress.of(request);
-		if (perAddress.exhausted(address)) {
+		if (perAddress.exhausted(address) || errors.hourFull()) {
 			throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
 		}
 		perAddress.count(address);

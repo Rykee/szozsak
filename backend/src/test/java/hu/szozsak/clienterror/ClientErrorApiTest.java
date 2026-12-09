@@ -114,6 +114,33 @@ class ClientErrorApiTest {
 		assertThat(report(null, REPORT, "10.0.0.8")).hasStatus(204);
 	}
 
+	@Test
+	void refusesEveryoneOnceTheHourHasFiveHundredReports() {
+		storeOld(ClientErrors.PER_HOUR, OffsetDateTime.now(ZoneOffset.UTC).minusMinutes(30));
+
+		assertThat(report(null, REPORT, "10.0.0.9")).hasStatus(429);
+	}
+
+	@Test
+	void keepsOnlyTheNewestTenThousandReports() {
+		storeOld(ClientErrors.MAX_ROWS, OffsetDateTime.now(ZoneOffset.UTC).minusDays(2));
+
+		assertThat(report(null, REPORT, "10.0.0.10")).hasStatus(204);
+
+		assertThat(jdbc.sql("select count(*) from client_error").query(Long.class).single()).isEqualTo((long) ClientErrors.MAX_ROWS);
+		assertThat(jdbc.sql("select count(*) from client_error where message = 'old 1'").query(Long.class).single()).isZero();
+		assertThat(jdbc.sql("select count(*) from client_error where message = 'old 2'").query(Long.class).single()).isEqualTo(1L);
+		assertThat(jdbc.sql("select message from client_error order by id desc limit 1").query(String.class).single())
+				.isEqualTo("NoCredentialException: No credentials available");
+	}
+
+	private void storeOld(int count, OffsetDateTime at) {
+		jdbc.sql("""
+				insert into client_error (created_at, platform, app_version, device, kind, message, stack)
+				select :at, 'android', '1.0.7', 'old phone', 'crash', 'old ' || n, '' from generate_series(1, :count) n""")
+				.param("at", at).param("count", count).update();
+	}
+
 	private MvcTestResult report(String session, String json, String address) {
 		var request = mvc.post().uri("/api/client-errors").header("X-Forwarded-For", address)
 				.contentType(MediaType.APPLICATION_JSON).content(json);
