@@ -167,6 +167,7 @@ fun HomeScreen(app: AppModel) {
     var me by remember { mutableStateOf<Me?>(null) }
     LaunchedEffect(Unit) { me = runCatching { backend.me() }.onFailure(Diagnostics::unexpected).getOrNull() }
     Frame(app, home = false, header = {
+        HeaderButton(Icons.help, "Hogyan játssz?") { app.show(Screen.Guide) }
         SoundButton(app)
         HeaderButton(Icons.person, "Fiók") { app.show(Screen.Account(null)) }
     }) {
