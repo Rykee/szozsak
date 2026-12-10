@@ -681,3 +681,16 @@ body[data-egg="havas"] .tile { box-shadow: inset 0 0.22rem 0 rgb(240 248 255 / 0
 .account-danger { justify-items: start; }
 .danger { color: #ff8a80; }
 .primary.danger:not(.secondary) { background: #b3261e; color: #fff; }
+
+/* The how-to-play guide (guide.ts). */
+.guide { width: min(100%, 26rem); margin: 0 auto; padding-bottom: 2rem; text-align: left; }
+.guide-title { margin: 0.5rem 0 0.25rem; text-align: center; }
+.guide-section { padding-block: 0.9rem; border-top: 1px solid var(--tile-border); }
+.guide-section:first-of-type { border-top: 0; }
+.guide-heading { margin: 0 0 0.4rem; font-size: 1.05rem; }
+.guide-line { margin: 0.3rem 0; color: var(--muted); }
+.guide-swatch { display: inline-block; width: 1em; height: 1em; margin-right: 0.5em; border: 0; border-radius: 0.2rem; vertical-align: -0.15em; }
+.guide-demo { display: grid; justify-items: center; gap: 0.4rem; margin-top: 0.8rem; }
+.guide-demo .board { width: min(100%, 13rem); }
+.guide-key { min-height: 1.6rem; padding: 0.1rem 0.7rem; border-radius: 0.3rem; font-size: 0.8rem; font-weight: 700; opacity: 0; transition: opacity 150ms; }
+.guide-key--shown { opacity: 1; background: var(--tile-border); }

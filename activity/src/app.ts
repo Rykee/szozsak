@@ -5,7 +5,8 @@ import { startArchive } from "./finished";
 import type { GameView } from "./game";
 import type { DailyHistoryItem } from "./history";
 import { type HistoryTab, renderPastDaily, startHistory } from "./history-screen";
-import { accountButton, type HeaderOptions, inviteButton, renderHeader, soundButton, statsButton } from "./header";
+import { renderGuide } from "./guide";
+import { accountButton, type HeaderOptions, helpButton, inviteButton, renderHeader, soundButton, statsButton } from "./header";
 import { renderHome } from "./home";
 import { renderOpenInApp } from "./open-in-app";
 import type { LeaderboardTab } from "./leaderboard";
@@ -25,7 +26,8 @@ export type Screen =
   | { kind: "past-match"; view: FinishedView }
   | { kind: "past-daily"; item: DailyHistoryItem }
   | { kind: "account"; notice: string | null }
-  | { kind: "open-in-app"; code: string };
+  | { kind: "open-in-app"; code: string }
+  | { kind: "guide" };
 
 function headerOptions(screen: Screen, home: () => void): HeaderOptions {
   switch (screen.kind) {
@@ -42,6 +44,7 @@ function headerOptions(screen: Screen, home: () => void): HeaderOptions {
     case "past-daily":
     case "account":
     case "open-in-app":
+    case "guide":
       return { onHome: home };
     default: {
       const _exhaustive: never = screen;
@@ -92,7 +95,11 @@ export function createApp(app: HTMLElement, backend: Backend, platform: Platform
           },
           signal,
         );
-        header.actions.append(soundButton(), accountButton(() => render({ kind: "account", notice: null })));
+        header.actions.append(
+          helpButton(() => render({ kind: "guide" })),
+          soundButton(),
+          accountButton(() => render({ kind: "account", notice: null })),
+        );
         break;
       case "daily": {
         const controls = startDaily(
@@ -179,6 +186,10 @@ export function createApp(app: HTMLElement, backend: Backend, platform: Platform
         });
         break;
       }
+      case "guide":
+        renderGuide(body, signal);
+        header.actions.append(soundButton());
+        break;
       default: {
         const _exhaustive: never = screen;
         return _exhaustive;
