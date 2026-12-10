@@ -49,7 +49,11 @@ sealed interface Screen {
     data class PastMatch(val view: MatchView.Finished) : Screen
     data class PastDaily(val item: DailyHistoryItem) : Screen
     data class Account(val notice: String?) : Screen
+    data object Guide : Screen
 }
+
+/** Whether a Credential Manager cancellation is the player backing out, rather than Play services refusing the app. */
+internal fun cancelledByPlayer(message: String?): Boolean = message?.contains("cancel", ignoreCase = true) == true
 
 /** Every provider sends the player back to the site's root, which the app opens as a verified link. */
 private const val REDIRECT_URI = "$ORIGIN/"
@@ -159,7 +163,10 @@ class AppModel(private val activity: Activity, val store: Store, val sound: Soun
         if (error is ApiError && error.status == 0) Diagnostics.warn("Google sign-in: no connection") else Diagnostics.report("google_id_token", error)
     }
 
-    /** Asks Play services for a Google ID token. Null when the player declines. */
+    /**
+     * Asks Play services for a Google ID token. Null when the player declines. Play services also calls refusing an
+     * app it does not know a cancellation ("[16] Account reauth failed"): that one is thrown, to be reported.
+     */
     private suspend fun googleIdToken(option: androidx.credentials.CredentialOption): String? = try {
         val credential = credentials.getCredential(activity, GetCredentialRequest.Builder().addCredentialOption(option).build()).credential
         if (credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
@@ -168,6 +175,8 @@ class AppModel(private val activity: Activity, val store: Store, val sound: Soun
             null
         }
     } catch (error: GetCredentialCancellationException) {
+        if (!cancelledByPlayer(error.message)) throw error
+        Diagnostics.log("Google sign-in: ${error.message}")
         null
     }
 
@@ -306,6 +315,7 @@ fun App(app: AppModel) {
                 is Screen.PastMatch -> PastMatchScreen(app, screen.view)
                 is Screen.PastDaily -> PastDailyScreen(app, screen.item)
                 is Screen.Account -> AccountScreen(app, screen.notice)
+                Screen.Guide -> GuideScreen(app)
             }
         }
     }
