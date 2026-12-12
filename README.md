@@ -89,6 +89,7 @@ The backend reads its settings from the environment. On the server they live in 
 | `POSTGRES_PASSWORD` | The database password. |
 | `SZOZSAK_ADMIN_KEY` | Unlocks the admin API (`/api/admin/...`) through the `X-Admin-Key` header. Blank turns the admin API off. |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | The Discord application, for the Activity and for signing in with Discord. |
+| `DISCORD_BOT_TOKEN` | The same application's bot. It posts each finished daily game, without its letters, to the channel it was played in. The bot must be in the server, with permission to view the channel, send messages and attach files. Blank turns this off. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Signing in with Google. The Android app asks Google Play services for an ID token issued for this same client ID. |
 | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` | Signing in with Facebook. |
 | `AUTH_REDIRECT_URIS` | The addresses the providers may send players back to. Defaults to the site's root. |

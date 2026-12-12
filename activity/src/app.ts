@@ -105,7 +105,7 @@ export function createApp(app: HTMLElement, backend: Backend, platform: Platform
         const controls = startDaily(
           body,
           screen.game,
-          { submit: backend.submitAttempt, reload: backend.today, stats: backend.stats },
+          { submit: (puzzleNumber, letters) => backend.submitAttempt(puzzleNumber, letters, instanceId), reload: backend.today, stats: backend.stats },
           signal,
         );
         header.actions.append(soundButton(), statsButton(controls.showResults));

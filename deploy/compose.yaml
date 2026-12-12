@@ -34,6 +34,7 @@ services:
       SZOZSAK_ADMIN_KEY: ${SZOZSAK_ADMIN_KEY:?set SZOZSAK_ADMIN_KEY in .env}
       DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
       DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:-}
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
       # Google and Facebook logins appear once their id and secret are set.
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}

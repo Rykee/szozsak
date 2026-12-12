@@ -48,7 +48,8 @@ export const httpAuth: AuthApi = {
 /** Everything the screens ask of the server, with the caller's access token already applied. */
 export type Backend = {
   today: () => Promise<GameView>;
-  submitAttempt: (puzzleNumber: number, letters: readonly string[]) => Promise<GameView>;
+  /** Plays a guess. The server shows a finished game to the channel of the Discord Activity instance, if any. */
+  submitAttempt: (puzzleNumber: number, letters: readonly string[], instanceId: string | null) => Promise<GameView>;
   stats: () => Promise<Stats>;
   /** Creates a match with the caller as its host, remembering the Discord Activity instance it was made in, if any. */
   createMatch: (instanceId: string | null) => Promise<MatchView>;
@@ -151,7 +152,8 @@ export function httpBackend(session: string, onSignedOut: () => void = () => und
   const post = (path: string, body?: unknown) => send("POST", path, body);
   return {
     today: async () => parseGameView(await get("/api/puzzle/today")),
-    submitAttempt: async (puzzleNumber, letters) => parseGameView(await post("/api/puzzle/today/attempts", { puzzleNumber, letters })),
+    submitAttempt: async (puzzleNumber, letters, instanceId) =>
+      parseGameView(await post("/api/puzzle/today/attempts", instanceId === null ? { puzzleNumber, letters } : { puzzleNumber, letters, instanceId })),
     stats: async () => parseStats(await get("/api/stats")),
     createMatch: async (instanceId) => parseMatchView(await post("/api/matches", instanceId === null ? undefined : { instanceId })),
     joinMatch: async (code) => parseMatchView(await post(matchPath(code, "/players"))),

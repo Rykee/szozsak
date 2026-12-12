@@ -1,11 +1,13 @@
 package hu.szozsak.game;
 
+import hu.szozsak.discord.ChannelResults;
 import hu.szozsak.domain.Player;
 import hu.szozsak.domain.Game;
 import hu.szozsak.domain.GameStatus;
 import hu.szozsak.domain.Word;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import java.util.List;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -18,7 +20,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 class GameController {
 
-	record AttemptRequest(int puzzleNumber, @NotNull List<String> letters) {
+	/** {@code instanceId} is the Discord Activity instance the player is in, left out elsewhere. */
+	record AttemptRequest(int puzzleNumber, @NotNull List<String> letters, @Size(max = 200) String instanceId) {
 	}
 
 	/** The answer is present only once the game is over. */
@@ -34,9 +37,11 @@ class GameController {
 	}
 
 	private final GameService games;
+	private final ChannelResults channelResults;
 
-	GameController(GameService games) {
+	GameController(GameService games, ChannelResults channelResults) {
 		this.games = games;
+		this.channelResults = channelResults;
 	}
 
 	@GetMapping("/api/puzzle/today")
@@ -59,7 +64,12 @@ class GameController {
 
 	@PostMapping("/api/puzzle/today/attempts")
 	GameView attempt(@AuthenticationPrincipal Player user, @Valid @RequestBody AttemptRequest request) {
-		return view(games.play(user.id(), request.puzzleNumber(), Word.ofLetters(request.letters())));
+		GameService.PlayerGame played = games.play(user.id(), request.puzzleNumber(), Word.ofLetters(request.letters()));
+		// A finished game takes no more guesses, so this runs once a day for each player.
+		if (played.game().status() != GameStatus.IN_PROGRESS) {
+			channelResults.post(user.id(), played.puzzle().number(), played.game(), request.instanceId());
+		}
+		return view(played);
 	}
 
 	private static GameView view(GameService.PlayerGame playerGame) {

@@ -8,7 +8,7 @@
 </head>
 <body>
 <h1>Szózsák – Adatkezelési tájékoztató</h1>
-<p>Hatályos: 2026. december 4.</p>
+<p>Hatályos: 2026. december 12.</p>
 
 <p>Ez a tájékoztató leírja, milyen adatokat kezel a Szózsák (a weboldal, az Android-alkalmazás és a Discord-alkalmazás), és miért.</p>
 
@@ -17,12 +17,13 @@
 <p><strong>Vendégfiók.</strong> Ha bejelentkezés nélkül játszol, vendégfiókot kapsz egy kitalált névvel. Ehhez nem tárolunk rólad semmilyen más adatot.</p>
 
 <h2>Bejelentkezés</h2>
-<p><strong>Discord, Google, Facebook.</strong> Ha ezek egyikével lépsz be, a szolgáltató megadja az ottani azonosítódat és a nevedet. Az azonosítót tároljuk, hogy legközelebb ugyanabba a fiókba léphess; a nevet csak az első belépéskor használjuk megjelenített névként. E-mail-címet, profilképet, ismerőslistát nem kérünk és nem tárolunk. A szolgáltató hozzáférési tokenjét csak a belépés idejére használjuk, nem tároljuk.</p>
+<p><strong>Discord, Google, Facebook.</strong> Ha ezek egyikével lépsz be, a szolgáltató megadja az ottani azonosítódat és a nevedet. Az azonosítót tároljuk, hogy legközelebb ugyanabba a fiókba léphess; a nevet csak az első belépéskor használjuk megjelenített névként. E-mail-címet, ismerőslistát nem kérünk és nem tárolunk; a profilképedet sem tároljuk. A szolgáltató hozzáférési tokenjét csak a belépés idejére használjuk, nem tároljuk.</p>
 <p><strong>Felhasználónév és jelszó.</strong> A felhasználónevet és a jelszó bcrypt-lenyomatát tároljuk. Magát a jelszót sosem.</p>
 <p><strong>Munkamenet.</strong> Belépéskor az eszközöd egy véletlen tokent kap, amelyet a böngésző helyi tárolójában (localStorage) őriz. A szerveren csak a token SHA-256-lenyomatát, a létrehozás és az utolsó használat idejét tároljuk.</p>
 
 <h2>Játékadatok</h2>
 <p>Eltároljuk a napi feladványokhoz és a többjátékos meccsekhez beküldött tippjeidet és azok időpontját, a meccsekben való részvételedet és a küldött reakciókat. Egy meccsben a még be nem küldött, éppen gépelt sort a szerver csak a memóriájában tartja, hogy a nézők láthassák; lemezre nem írja.</p>
+<p><strong>Eredmény a Discord-csatornában.</strong> Ha a napi feladványt egy Discord-szerveren, a Discordon belül fejezed be, a Szózsák botja üzenetet küldhet abba a csatornába, ahol játszottál. Ebben a Discord-neved, a Discord-profilképed, a feladvány száma és a tippjeid színei szerepelnek, a betűk nem. A nevet és a képet ehhez kérjük le a Discordtól, és nem tároljuk. Az üzenet a Discordon marad, a fiókod törlése nem törli.</p>
 <p>A böngésző helyi tárolójában a hang- és nagyítási beállításodat is megőrizzük.</p>
 
 <h2>Szervernaplók</h2>
@@ -35,7 +36,7 @@
 <p>Az adatokat kizárólag a játék működtetéséhez használjuk. A jogalap a szolgáltatás nyújtása, illetve a szolgáltatás biztonságához és hibáinak javításához fűződő jogos érdek.</p>
 
 <h2>Továbbítás</h2>
-<p>Az adatokat nem adjuk el és nem adjuk át harmadik félnek. A szerver az Oracle Cloud infrastruktúráján fut. A Discord, a Google és a Facebook (Meta) a saját adatvédelmi irányelvei szerint kezeli az adataidat, ha velük lépsz be.</p>
+<p>Az adatokat nem adjuk el, és a fent leírt Discord-üzeneten kívül nem adjuk át harmadik félnek. A szerver az Oracle Cloud infrastruktúráján fut. A Discord, a Google és a Facebook (Meta) a saját adatvédelmi irányelvei szerint kezeli az adataidat, ha velük lépsz be.</p>
 
 <h2>Megőrzés és törlés</h2>
 <p>A fiók adatait a fiók törléséig őrizzük. A 180 napig nem használt munkamenetek érvényüket vesztik. A fiókodat bármikor törölheted a játékban: <em>Fiók → Fiók törlése</em> (lásd <a href="/api/legal/delete">a törlés leírását</a>). Ilyenkor töröljük a fiókot, a bejelentkezéseidet, a munkameneteidet és a napi játékaidat. A többjátékos meccsek, amelyeket másokkal játszottál, „Törölt játékos” néven megmaradnak.</p>
@@ -55,7 +56,7 @@
 <hr>
 
 <h1>Szózsák – Privacy Policy</h1>
-<p>Effective: 4 December 2026</p>
+<p>Effective: 12 December 2026</p>
 
 <p>This policy describes which data Szózsák (the website, the Android app and the Discord app) handles, and why.</p>
 
@@ -64,12 +65,13 @@
 <p><strong>Guest account.</strong> If you play without signing in, you get a guest account with a made-up name. We store nothing else about you for it.</p>
 
 <h2>Signing in</h2>
-<p><strong>Discord, Google, Facebook.</strong> If you sign in with one of these, the provider gives us your ID there and your name. We store the ID so you return to the same account; we use the name only as your display name when you first sign in. We do not ask for or store your email address, avatar or friends. We use the provider's access token only while you sign in, and do not store it.</p>
+<p><strong>Discord, Google, Facebook.</strong> If you sign in with one of these, the provider gives us your ID there and your name. We store the ID so you return to the same account; we use the name only as your display name when you first sign in. We do not ask for or store your email address or friends, and we do not store your avatar. We use the provider's access token only while you sign in, and do not store it.</p>
 <p><strong>Username and password.</strong> We store the username and a bcrypt hash of the password, never the password itself.</p>
 <p><strong>Session.</strong> When you sign in, your device receives a random token, which the browser keeps in its local storage. The server stores only the token's SHA-256 hash and when it was created and last used.</p>
 
 <h2>Game data</h2>
 <p>We store the guesses you submit in daily puzzles and multiplayer matches and when you made them, which matches you joined, and the reactions you sent. In a match, the server keeps the row you are typing but have not submitted in memory only, so spectators can watch it; it is never written to disk.</p>
+<p><strong>Results in the Discord channel.</strong> When you finish the daily puzzle inside Discord, in a server, the Szózsák bot may post a message to the channel you played in. It shows your Discord name, your Discord avatar, the puzzle's number and the colours of your guesses, but not their letters. We fetch the name and avatar from Discord for this and do not store them. The message stays on Discord, and deleting your account does not delete it.</p>
 <p>The browser's local storage also keeps your sound and zoom settings.</p>
 
 <h2>Server logs</h2>
@@ -82,7 +84,7 @@
 <p>We use the data only to run the game. The legal basis is providing the service and our legitimate interest in keeping it secure and fixing its errors.</p>
 
 <h2>Sharing</h2>
-<p>We do not sell the data or share it with third parties. The server runs on Oracle Cloud infrastructure. Discord, Google and Facebook (Meta) handle your data under their own privacy policies when you sign in with them.</p>
+<p>We do not sell the data or share it with third parties, apart from the Discord message described above. The server runs on Oracle Cloud infrastructure. Discord, Google and Facebook (Meta) handle your data under their own privacy policies when you sign in with them.</p>
 
 <h2>Retention and deletion</h2>
 <p>We keep account data until the account is deleted. Sessions not used for 180 days expire. You can delete your account at any time in the game: <em>Fiók → Fiók törlése</em> (see <a href="/api/legal/delete">how deletion works</a>). This deletes the account, its logins, its sessions and your daily games. Multiplayer matches you played with others remain, under the name "Törölt játékos" (deleted player).</p>

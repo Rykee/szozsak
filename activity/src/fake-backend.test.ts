@@ -271,7 +271,7 @@ describe("history", () => {
     expect(before.items[0]?.puzzleNumber).toBe(47);
     expect(before.items).toHaveLength(20);
     expect(before.more).toBe(true);
-    for (let guess = 0; guess < 6; guess++) await backend.submitAttempt(48, ["a", "b", "c", "d", "e"]);
+    for (let guess = 0; guess < 6; guess++) await backend.submitAttempt(48, ["a", "b", "c", "d", "e"], null);
     const after = await backend.dailyHistory(null);
     expect(after.items[0]).toMatchObject({ puzzleNumber: 48, status: "LOST" });
     expect(after.items[0]?.answer.word).toBe("torna");

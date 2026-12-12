@@ -23,6 +23,18 @@ afterEach(() => vi.unstubAllGlobals());
 
 const backend = httpBackend("tok");
 
+describe("a daily guess", () => {
+  it("names the Activity instance it was made in, or none outside Discord", async () => {
+    const calls = serve({ not: "a game" });
+    await backend.submitAttempt(12, ["t"], "i-1-gc-2-3").catch(() => undefined);
+    await backend.submitAttempt(12, ["t"], null).catch(() => undefined);
+    expect(calls.map((call) => [call.path, call.body])).toEqual([
+      ["/api/puzzle/today/attempts", { puzzleNumber: 12, letters: ["t"], instanceId: "i-1-gc-2-3" }],
+      ["/api/puzzle/today/attempts", { puzzleNumber: 12, letters: ["t"] }],
+    ]);
+  });
+});
+
 describe("the match endpoints", () => {
   it("creates a match with the instance id in the body, or with no body outside Discord", async () => {
     const calls = serve({ not: "a match" });

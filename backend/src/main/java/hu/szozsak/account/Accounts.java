@@ -57,6 +57,15 @@ public class Accounts {
 				.update();
 	}
 
+	/** Who the player is at a login provider: the ids they have signed in with there. */
+	public List<String> subjects(PlayerId player, Login provider) {
+		return jdbc.sql("select subject from login_identity where player_id = :id and provider = :provider")
+				.param("id", player.value())
+				.param("provider", provider.name())
+				.query(String.class)
+				.list();
+	}
+
 	/** The logins of an account. A guest's account has none. */
 	List<Login> logins(PlayerId player) {
 		List<Login> identities = jdbc.sql("select provider from login_identity where player_id = :id order by provider")
