@@ -37,6 +37,7 @@ const platform: Platform = {
   instanceId,
   invite: instanceId === null ? null : async () => "Meghívó link kimásolva.",
   openInApp: () => "#open-in-app",
+  leftMatch: () => undefined,
   account: {
     providers: async () => ({ DISCORD: "preview", GOOGLE: "preview", FACEBOOK: params.get("facebook") === "none" ? null : "preview" }),
     startExternal: () => render?.({ kind: "account", notice: "Az előnézetben nincs valódi bejelentkezés." }),

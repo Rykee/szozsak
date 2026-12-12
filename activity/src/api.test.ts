@@ -47,6 +47,16 @@ describe("the match endpoints", () => {
     expect(calls[0]?.authorization).toBe("Bearer tok");
   });
 
+  it("reads the match to come back to, or null when the server has none", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (path: string) => {
+      calls.push(path);
+      return new Response(null, { status: 204 });
+    });
+    expect(await backend.currentMatch()).toBeNull();
+    expect(calls).toEqual(["/api/matches/current"]);
+  });
+
   it("lists the open matches of an instance by its escaped id", async () => {
     const calls = serve([{ code: "K7M2Q", hostName: "Alíz", status: "LOBBY", players: 3 }]);
     const matches = await backend.instanceMatches("a b&c");

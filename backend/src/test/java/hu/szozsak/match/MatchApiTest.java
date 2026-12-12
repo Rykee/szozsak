@@ -460,6 +460,87 @@ class MatchApiTest {
 	}
 
 	@Test
+	void aPlayerWhoseAppClosedComesBackToTheMatchTheyWerePlaying() {
+		String code = startedMatch(1, 2);
+		attempt(2, code, "a", "o", "r", "t", "a");
+		CLOCK.advance(Duration.ofMinutes(5));
+		MvcTestResult back = current(2);
+		assertThat(back).hasStatusOk();
+		assertThat(code(back)).isEqualTo(code);
+		assertThat(read(back, "$.status")).isEqualTo("PLAYING");
+		assertThat(read(back, "$.role")).isEqualTo("PLAYER");
+		assertThat(read(back, "$.you.attempts.length()")).isEqualTo(1);
+	}
+
+	@Test
+	void aPlayerComesBackToALongMatchUntilItsOwnTimeLimit() {
+		String code = code(post(1, "/api/matches"));
+		settings(1, code, 1800, 6);
+		post(1, "/api/matches/" + code + "/start");
+		CLOCK.advance(Duration.ofMinutes(30).minusSeconds(1));
+		assertThat(code(current(1))).isEqualTo(code);
+		CLOCK.advance(Duration.ofSeconds(1));
+		assertThat(current(1)).hasStatus(204);
+	}
+
+	@Test
+	void aPlayerComesBackToTheLobbyForHalfAnHour() {
+		String code = code(post(1, "/api/matches"));
+		CLOCK.advance(Duration.ofMinutes(30).minusSeconds(1));
+		assertThat(code(current(1))).isEqualTo(code);
+		CLOCK.advance(Duration.ofMinutes(30));
+		assertThat(current(1)).hasStatus(204);
+	}
+
+	@Test
+	void aSpectatorComesBackToTheMatchTheyWatched() {
+		String code = startedMatch(1);
+		post(7, "/api/matches/" + code + "/players");
+		assertThat(read(current(7), "$.role")).isEqualTo("SPECTATOR");
+	}
+
+	@Test
+	void nobodyComesBackToAMatchTheyLeftOrThatIsOver() {
+		assertThat(current(1)).hasStatus(204);
+		String lobby = code(post(1, "/api/matches"));
+		leave(1, lobby);
+		assertThat(current(1)).hasStatus(204);
+		String playing = startedMatch(2, 3);
+		leave(3, playing);
+		assertThat(current(3)).hasStatus(204);
+		assertThat(code(current(2))).isEqualTo(playing);
+		finishedMatch(4, 5);
+		assertThat(current(5)).hasStatus(204);
+	}
+
+	@Test
+	void aKickedPlayerDoesNotComeBack() {
+		String code = code(post(1, "/api/matches"));
+		post(2, "/api/matches/" + code + "/players");
+		kick(1, code, "2");
+		assertThat(current(2)).hasStatus(204);
+	}
+
+	@Test
+	void aPlayerComesBackOnlyToTheMatchTheyWereInLast() {
+		String older = code(post(1, "/api/matches"));
+		String newer = code(post(1, "/api/matches"));
+		assertThat(code(current(1))).isEqualTo(newer);
+		leave(1, newer);
+		assertThat(current(1)).hasStatus(204);
+		get(1, older);
+		assertThat(code(current(1))).isEqualTo(older);
+	}
+
+	@Test
+	void aPlayerWhoMovedOnToTheFollowUpComesBackToIt() {
+		String old = finishedMatch(1, 2);
+		String followUp = code(post(1, "/api/matches/" + old + "/rematch"));
+		leave(1, old);
+		assertThat(code(current(1))).isEqualTo(followUp);
+	}
+
+	@Test
 	void aHostWhoStopsPollingHandsTheHostOn() {
 		String code = code(post(1, "/api/matches"));
 		post(2, "/api/matches/" + code + "/players");
@@ -1137,6 +1218,7 @@ class MatchApiTest {
 	void requiresAPlayer() {
 		assertThat(mvc.post().uri("/api/matches")).hasStatus(401);
 		assertThat(mvc.get().uri("/api/matches/K7M2Q")).hasStatus(401);
+		assertThat(mvc.get().uri("/api/matches/current")).hasStatus(401);
 		assertThat(mvc.post().uri("/api/matches/K7M2Q/attempts").contentType(MediaType.APPLICATION_JSON)
 				.content("{\"letters\": []}")).hasStatus(401);
 	}
@@ -1296,6 +1378,10 @@ class MatchApiTest {
 
 	private MvcTestResult post(int player, String uri) {
 		return mvc.post().uri(uri).header("Authorization", "Bearer player-" + player).exchange();
+	}
+
+	private MvcTestResult current(int player) {
+		return get(player, "current");
 	}
 
 	private MvcTestResult settings(int player, String code, int timeLimitSeconds, int maxAttempts) {

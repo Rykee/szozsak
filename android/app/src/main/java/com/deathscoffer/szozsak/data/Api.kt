@@ -135,6 +135,9 @@ class Backend(val session: String, private val onSignedOut: () -> Unit) {
     /** Joining a match you are already in returns it. Joining one that has started makes you a spectator. */
     suspend fun joinMatch(code: String): MatchView = parseMatchView(json("POST", match(code, "/players")))
 
+    /** The unfinished match this player's app closed in, so that it opens there again, or null for none. */
+    suspend fun currentMatch(): MatchView? = call("GET", "/api/matches/current").ifEmpty { null }?.let { parseMatchView(parseObject(it)) }
+
     suspend fun startMatch(code: String): MatchView = parseMatchView(json("POST", match(code, "/start")))
 
     suspend fun matchView(code: String): MatchView = parseMatchView(json("GET", match(code)))

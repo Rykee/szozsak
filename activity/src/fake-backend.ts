@@ -173,6 +173,8 @@ export function createFakeBackend(options: FakeOptions): Backend {
       match.join(now);
       return present(match, now);
     },
+    // A reload starts a new fake server, so there is never a match to come back to.
+    currentMatch: async () => null,
     startMatch: async (code) => find(code).start(Date.now()),
     matchView: async (code) => {
       const key = code.toUpperCase();

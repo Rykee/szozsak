@@ -84,8 +84,11 @@ class AppModel(private val activity: Activity, val store: Store, val sound: Soun
     private var providers: Map<Login, String?>? = null
     private val credentials = CredentialManager.create(activity)
 
+    /** Moves to another screen. Leaving a match's screen tells the server; the app closing on it does not, so it can open there again. */
     fun show(next: Screen) {
+        val left = (screen as? Screen.Match)?.view?.info?.code
         screen = next
+        if (left != null && left != (next as? Screen.Match)?.view?.info?.code) leaveMatch(left)
     }
 
     fun home() = show(Screen.Home)
@@ -106,7 +109,7 @@ class AppModel(private val activity: Activity, val store: Store, val sound: Soun
 
     /**
      * Starts the app: finishes a provider login that is coming back, else keeps the saved session, else starts a
-     * guest. A link with ?match=CODE then opens that match.
+     * guest. A link with ?match=CODE then opens that match, and no link the match the app closed in.
      */
     fun start(link: Uri?, notice: String? = null) {
         show(Screen.Message("Betöltés…", null))
@@ -120,13 +123,22 @@ class AppModel(private val activity: Activity, val store: Store, val sound: Soun
                 when {
                     match != null -> openMatch(match)
                     message != null || isLoginCallback(link) -> show(Screen.Account(message))
-                    else -> home()
+                    else -> reopenMatch()
                 }
             } catch (error: Exception) {
                 Diagnostics.warn("Could not start: $error")
                 show(Screen.Message(messageOf(error, "Nem sikerült betölteni a játékot. Próbáld újra később."), { start(link, notice) }))
             }
         }
+    }
+
+    /** Opens the unfinished match the app closed in, or home when there is none. */
+    private suspend fun reopenMatch() {
+        val current = backend ?: return
+        val loading = screen
+        val match = runCatching { current.currentMatch() }.onFailure(Diagnostics::unexpected).getOrNull()
+        // A link, or the server refusing the session, may have moved the app on in the meantime.
+        if (screen == loading && store.session == current.session) show(if (match == null) Screen.Home else Screen.Match(match))
     }
 
     /**
@@ -281,8 +293,7 @@ class AppModel(private val activity: Activity, val store: Store, val sound: Soun
         activity.startActivity(Intent.createChooser(send, "Meghívás"))
     }
 
-    /** Says you left the match's screen. It runs on the app's scope, so leaving the screen does not cancel it. */
-    fun leaveMatch(code: String) {
+    private fun leaveMatch(code: String) {
         val current = backend ?: return
         scope.launch { runCatching { current.leaveMatch(code) } }
     }

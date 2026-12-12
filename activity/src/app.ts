@@ -113,6 +113,7 @@ export function createApp(app: HTMLElement, backend: Backend, platform: Platform
       }
       case "match": {
         const { code } = screen.view;
+        signal.addEventListener("abort", platform.leftMatch, { once: true });
         startMatch(
           body,
           header.clock,

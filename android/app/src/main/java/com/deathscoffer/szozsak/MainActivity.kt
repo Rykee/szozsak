@@ -23,7 +23,9 @@ class MainActivity : ComponentActivity() {
         Diagnostics.install(applicationContext) { store.session }
         app = AppModel(this, store, Sound(store), lifecycleScope)
         setContent { App(app) }
-        app.start(intent?.data)
+        // A restored screen or a relaunch from the recent apps repeats the last link, which was opened already.
+        val repeated = savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        app.start(if (repeated) null else intent.data)
     }
 
     override fun onNewIntent(intent: Intent) {

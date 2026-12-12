@@ -217,6 +217,22 @@ public class MatchService {
 		return snapshot(handOver(stored, now), now);
 	}
 
+	/**
+	 * The unfinished match the user's app closed on, so that it opens there again. Empty when they left
+	 * that match themselves, or were kicked from it.
+	 */
+	public Optional<Snapshot> current(Player user) {
+		Instant now = clock.instant();
+		return presence.lastMatch(user.id(), now)
+				.flatMap(code -> find(code, now, false))
+				.filter(stored -> stored.match().roleOf(user.id()).isPresent())
+				.filter(stored -> stored.match().status(now) != MatchStatus.FINISHED)
+				.map(stored -> {
+					presence.seen(stored.match().code(), user.id(), now);
+					return snapshot(handOver(stored, now), now);
+				});
+	}
+
 	/** Changes the lobby's settings. Only the host can, and only before the start. */
 	@Transactional
 	public Snapshot configure(Player user, String typedCode, MatchSettings settings) {

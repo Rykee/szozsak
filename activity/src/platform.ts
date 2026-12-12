@@ -14,6 +14,8 @@ export type Platform = {
   invite: ((code: string) => Promise<string | null>) | null;
   /** A link that opens the match with this code in the Android app, offered on an invite. Null where the app cannot open. */
   openInApp: ((code: string) => string) | null;
+  /** The player left a match's screen, so a reload should no longer open the match the page was opened with. */
+  leftMatch: () => void;
   account: AccountPlatform;
 };
 
@@ -38,6 +40,7 @@ export const nowhere: Platform = {
   instanceId: null,
   invite: null,
   openInApp: null,
+  leftMatch: () => undefined,
   account: { providers: async () => NO_PROVIDERS, startExternal: () => undefined, signedIn: () => undefined, signOut: null, androidApp: null },
 };
 

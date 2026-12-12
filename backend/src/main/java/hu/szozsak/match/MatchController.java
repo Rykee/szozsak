@@ -16,6 +16,7 @@ import jakarta.validation.constraints.Size;
 import java.time.Duration;
 import java.util.List;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -120,6 +121,14 @@ class MatchController {
 	MatchListings.HistoryPage history(@AuthenticationPrincipal Player user,
 			@RequestParam(required = false) String before) {
 		return listings.history(user.id(), before);
+	}
+
+	/** The unfinished match the caller's app closed in, or 204 for none. Declared by its own path, like the history. */
+	@GetMapping("/api/matches/current")
+	ResponseEntity<MatchView> current(@AuthenticationPrincipal Player user) {
+		return matches.current(user)
+				.map(snapshot -> ResponseEntity.ok(view(snapshot, user)))
+				.orElseGet(() -> ResponseEntity.noContent().build());
 	}
 
 	@PutMapping("/api/matches/{code}/settings")

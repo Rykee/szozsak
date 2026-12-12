@@ -1,5 +1,6 @@
 import { type AuthApi, authorizeUrl, type ExternalLogin, matchCallback, readCallback, savePending, takePending } from "./account";
-import { ApiError } from "./api";
+import { ApiError, type Backend } from "./api";
+import type { Screen } from "./app";
 
 const SESSION_KEY = "szozsak.session";
 
@@ -95,6 +96,21 @@ export async function startWebsite(auth: AuthApi, search: string, origin: string
   const guest = await auth.guest();
   saveSession(storage, guest.session);
   return { session: guest.session, match, showAccount: notice !== null, notice };
+}
+
+/**
+ * The screen the website opens with: the account after a login, the match from an invite, else the match the
+ * player's page closed in, else home. On an Android phone an invite may belong in the app, so the browser joins
+ * it only once the player says so, unless they are already in it.
+ */
+export async function firstScreen(start: WebStart, android: boolean, backend: Pick<Backend, "currentMatch" | "joinMatch">): Promise<Screen> {
+  if (start.match === null && (start.showAccount || start.notice !== null)) return { kind: "account", notice: start.notice };
+  const current = await backend.currentMatch().catch(() => null);
+  if (current !== null && (start.match === null || start.match === current.code)) return { kind: "match", view: current };
+  if (start.match === null) return { kind: "home" };
+  if (android) return { kind: "open-in-app", code: start.match };
+  const joined = await backend.joinMatch(start.match).catch(() => null);
+  return joined === null ? { kind: "home" } : { kind: "match", view: joined };
 }
 
 /** Leaves for the provider's login page, remembering where to come back to. */

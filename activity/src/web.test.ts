@@ -1,5 +1,38 @@
 import { describe, expect, it } from "vitest";
-import { ANDROID_APP_URL, appIntentUrl, isAndroidBrowser, isInAppBrowser } from "./web";
+import { lobby } from "./match-fixtures";
+import type { MatchView } from "./match";
+import { ANDROID_APP_URL, appIntentUrl, firstScreen, isAndroidBrowser, isInAppBrowser, type WebStart } from "./web";
+
+describe("the screen the website opens with", () => {
+  const start = (overrides: Partial<WebStart> = {}): WebStart => ({ session: "tok", match: null, showAccount: false, notice: null, ...overrides });
+  const invited: MatchView = { ...lobby(), code: "ABCDE" };
+  /** A server where the player's page closed in `current`, and which lets them join any match. */
+  const server = (current: MatchView | null) => ({ currentMatch: async () => current, joinMatch: async (code: string) => ({ ...invited, code }) });
+
+  it("is the match the page closed in, or home when there is none", async () => {
+    expect(await firstScreen(start(), false, server(lobby()))).toEqual({ kind: "match", view: lobby() });
+    expect(await firstScreen(start(), false, server(null))).toEqual({ kind: "home" });
+  });
+
+  it("is home when the server cannot say which match that is", async () => {
+    const unreachable = { ...server(null), currentMatch: () => Promise.reject(new Error("no network")) };
+    expect(await firstScreen(start(), false, unreachable)).toEqual({ kind: "home" });
+  });
+
+  it("is the invited match even when the page closed in another one", async () => {
+    expect(await firstScreen(start({ match: "ABCDE" }), false, server(lobby()))).toEqual({ kind: "match", view: invited });
+  });
+
+  it("offers the app for an invite on an Android phone, unless the player is already in that match", async () => {
+    expect(await firstScreen(start({ match: "ABCDE" }), true, server(null))).toEqual({ kind: "open-in-app", code: "ABCDE" });
+    expect(await firstScreen(start({ match: "ABCDE" }), true, server(invited))).toEqual({ kind: "match", view: invited });
+  });
+
+  it("is the account right after a login, with what to say about it", async () => {
+    expect(await firstScreen(start({ showAccount: true }), false, server(lobby()))).toEqual({ kind: "account", notice: null });
+    expect(await firstScreen(start({ notice: "Lejárt." }), false, server(lobby()))).toEqual({ kind: "account", notice: "Lejárt." });
+  });
+});
 
 describe("opening an invite in the Android app", () => {
   it("names the match, the site and the app, and downloads the app where it is missing", () => {

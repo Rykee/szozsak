@@ -58,6 +58,8 @@ export type Backend = {
    * already started makes you a spectator.
    */
   joinMatch: (code: string) => Promise<MatchView>;
+  /** The unfinished match this player's app closed in, so that it opens there again, or null for none. */
+  currentMatch: () => Promise<MatchView | null>;
   startMatch: (code: string) => Promise<MatchView>;
   matchView: (code: string) => Promise<MatchView>;
   submitMatchAttempt: (code: string, letters: readonly string[]) => Promise<MatchView>;
@@ -102,6 +104,7 @@ export const loggedOut: Backend = (() => {
     stats: refuse,
     createMatch: refuse,
     joinMatch: refuse,
+    currentMatch: refuse,
     startMatch: refuse,
     matchView: refuse,
     submitMatchAttempt: refuse,
@@ -157,6 +160,10 @@ export function httpBackend(session: string, onSignedOut: () => void = () => und
     stats: async () => parseStats(await get("/api/stats")),
     createMatch: async (instanceId) => parseMatchView(await post("/api/matches", instanceId === null ? undefined : { instanceId })),
     joinMatch: async (code) => parseMatchView(await post(matchPath(code, "/players"))),
+    currentMatch: async () => {
+      const body = await get("/api/matches/current");
+      return body === null ? null : parseMatchView(body);
+    },
     startMatch: async (code) => parseMatchView(await post(matchPath(code, "/start"))),
     matchView: async (code) => parseMatchView(await get(matchPath(code))),
     submitMatchAttempt: async (code, letters) => parseMatchView(await post(matchPath(code, "/attempts"), { letters })),

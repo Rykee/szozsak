@@ -29,7 +29,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -289,7 +288,7 @@ private class MatchModel(initial: MatchView, private val backend: Backend, priva
 
 /**
  * A match: the lobby, then your board with the other players' progress, then the results. Polls the server until
- * the screen is left; leaving tells the server, so it can give up your lobby seat or hand the host on.
+ * the screen is left. AppModel.show then tells the server, so it can give up your lobby seat or hand the host on.
  */
 @Composable
 fun MatchScreen(app: AppModel, initial: MatchView) {
@@ -304,7 +303,6 @@ fun MatchScreen(app: AppModel, initial: MatchView) {
             delay(250)
         }
     }
-    DisposableEffect(Unit) { onDispose { app.leaveMatch(model.code) } }
 
     val view = model.view
     val left = model.remainingMs(now)
