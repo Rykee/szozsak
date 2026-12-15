@@ -33,6 +33,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -118,8 +119,9 @@ public class MatchService {
 	}
 
 	/**
-	 * Picks the answer and a free code, and the host joins. The instance is the Discord Activity
-	 * instance the client says it is in, null for none. Nothing verifies it.
+	 * Picks a free code and a word new to the host, which the start draws again for all the players, and
+	 * the host joins. The instance is the Discord Activity instance the client says it is in, null for
+	 * none. Nothing verifies it.
 	 */
 	@Transactional
 	public Snapshot create(Player host, String instanceId) {
@@ -130,7 +132,7 @@ public class MatchService {
 
 	/** Inserts a match with a free code, and the host joins it. {@code rematchOf} is the match this one follows, or null. */
 	private MatchCode insertMatch(Player host, Instant now, String instance, Long rematchOf, MatchSettings settings) {
-		long wordId = pickAnswerWord();
+		long wordId = pickAnswerWord(List.of(host.id()));
 		for (int tries = 0; tries < CODE_TRIES; tries++) {
 			MatchCode code = MatchCode.random();
 			Optional<Long> id = jdbc.sql("""
@@ -200,7 +202,9 @@ public class MatchService {
 		Match match = stored.match();
 		requireHost(user, match, now);
 		if (match.startedAt() == null) {
-			jdbc.sql("update match set started_at = :now where id = :id")
+			// The word is drawn again now that the players are known, so it is new to as many of them as possible.
+			jdbc.sql("update match set started_at = :now, word_id = :word where id = :id")
+					.param("word", pickAnswerWord(match.entries().stream().map(Match.Entry::id).toList()))
 					.param("now", utc(now))
 					.param("id", stored.id())
 					.update();
@@ -399,18 +403,33 @@ public class MatchService {
 	}
 
 	/**
-	 * One answer word, drawn at random weighted by frequency like a weekday's daily puzzle, but never
-	 * today's daily answer: sorting by -ln(U)/weight and taking the first picks each word with
-	 * probability proportional to its weight. An unknown frequency weighs 1e-6.
+	 * One answer word for these players, never today's daily answer. A player has seen a word once they
+	 * played or watched a started match with it. The pick prefers words none of them has seen, then
+	 * words fewer of them have seen, then the ones seen longest ago, so nobody meets a word again before
+	 * running out. Among those it draws at random weighted by frequency, like a weekday's daily puzzle:
+	 * sorting by -ln(U)/weight and taking the first picks each word with probability proportional to
+	 * its weight. An unknown frequency weighs 1e-6.
 	 */
-	private long pickAnswerWord() {
+	private long pickAnswerWord(Collection<PlayerId> players) {
 		return jdbc.sql("""
 				select w.id from word w
+				left join (
+					select m.word_id, count(distinct seen.player_id) as viewers, max(m.started_at) as last_seen
+					from (
+						select match_id, player_id from match_player where player_id in (:players)
+						union all
+						select match_id, player_id from match_spectator where player_id in (:players)
+					) seen
+					join match m on m.id = seen.match_id and m.started_at is not null
+					group by m.word_id
+				) seen on seen.word_id = w.id
 				where w.is_answer and w.deleted_at is null
 					and not exists (select 1 from daily_puzzle p where p.puzzle_date = :today and p.word_id = w.id)
-				order by -ln(1 - random()) / coalesce(w.frequency, 1e-6)
+				order by coalesce(seen.viewers, 0), seen.last_seen nulls first,
+					-ln(1 - random()) / coalesce(w.frequency, 1e-6)
 				limit 1
 				""")
+				.param("players", players.stream().map(PlayerId::value).toList())
 				.param("today", calendar.today())
 				.query(Long.class)
 				.optional()

@@ -1201,6 +1201,65 @@ class MatchApiTest {
 	}
 
 	@Test
+	void aPlayerMeetsEveryAnswerWordBeforeOneComesBack() {
+		answers("torna", "kapta", "darab");
+		List<String> played = new ArrayList<>();
+		for (int i = 0; i < 6; i++) {
+			CLOCK.advance(Duration.ofMinutes(1));
+			played.add(answerOf(startedMatch(1)));
+		}
+		assertThat(played.subList(0, 3)).containsExactlyInAnyOrder("torna", "kapta", "darab");
+		assertThat(played.subList(3, 6)).isEqualTo(played.subList(0, 3));
+	}
+
+	@Test
+	void theStartPicksAWordNoneOfThePlayersHasPlayedOrWatched() {
+		answers("torna");
+		String watched = startedMatch(4);
+		assertThat(read(post(2, "/api/matches/" + watched + "/players"), "$.role")).isEqualTo("SPECTATOR");
+		answers("kapta");
+		startedMatch(3);
+		answers("torna", "kapta", "darab");
+		assertThat(answerOf(startedMatch(1, 2, 3))).isEqualTo("darab");
+	}
+
+	@Test
+	void whenEveryWordIsTakenTheStartPicksTheOneFewestPlayersHaveSeen() {
+		answers("torna");
+		startedMatch(2, 3);
+		answers("kapta");
+		startedMatch(3);
+		answers("torna", "kapta");
+		assertThat(answerOf(startedMatch(1, 2, 3))).isEqualTo("kapta");
+	}
+
+	@Test
+	void aLobbyThatNeverStartedShowedNobodyItsWord() {
+		answers("torna");
+		String lobby = code(post(2, "/api/matches"));
+		assertThat(post(3, "/api/matches/" + lobby + "/players")).hasStatusOk();
+		answers("kapta");
+		startedMatch(3);
+		answers("torna", "kapta");
+		assertThat(answerOf(startedMatch(2, 3))).isEqualTo("torna");
+	}
+
+	/** Makes exactly these words the answer words. */
+	private void answers(String... letters) {
+		jdbc.sql("update word set is_answer = letters in (:keys)")
+				.param("keys", Arrays.stream(letters).map(l -> Word.parse(l).key()).toList())
+				.update();
+	}
+
+	private String answerOf(String code) {
+		return jdbc.sql("select w.letters from match m join word w on w.id = m.word_id where m.code = :code")
+				.param("code", code)
+				.query(String.class)
+				.single()
+				.replace("|", "");
+	}
+
+	@Test
 	void creatingNeedsAnAnswerWord() {
 		jdbc.sql("update word set is_answer = false").update();
 		assertThat(post(1, "/api/matches")).hasStatus(503).bodyJson().extractingPath("$.code").isEqualTo("NO_ANSWER_WORDS");
